@@ -1,0 +1,57 @@
+# 재난 상황 회의 (PRD 3절 시나리오 2)
+name: disaster-meeting
+title: 재난 상황 회의
+description: 이번 사건의 내부 보고, 과거 유사 재난 대응, 매뉴얼의 현 단계 할 일, 재난문자·보도자료 문구 예, 실시간 외부 자료를 모은다.
+satsat: [admin]
+
+slots:
+  - key: disaster_name
+    label: 재난·사건 이름
+    public: true
+    hint: "태풍 이름 등 고유 이름 (예: 태풍 '솔바람'). 없으면 비움"
+  - key: disaster_kind
+    label: 재난 종류
+    required: true
+    public: true
+    hint: "태풍·호우·대설·산불·폭염·지진·화학사고·다중밀집 등"
+  - key: region
+    label: 지역(시군구까지)
+    required: true
+    public: true
+    ask_if_split: true
+    hint: "광역·시군구까지. 읍면동·번지는 넣지 않음"
+  - key: stage
+    label: 대응 단계
+    hint: "중대본 1~3단계, 주의·경계·심각 등. 개요에 없으면 비움"
+
+sections:
+  - key: current
+    title: 현재 상황(내부 보고)
+    queries:
+      - "{disaster_name} {region} {disaster_kind} 상황보고"
+      - "{region} {disaster_kind} 피해 현황"
+    note: "이번 사건의 내부 보고만. 과거 사건의 숫자를 이번 사건 것으로 쓰지 않는다. 보고 차수·기준 시각 표시"
+  - key: past
+    title: 과거 유사 재난 대응
+    queries:
+      - "{region} {disaster_kind} 상황보고 최종보"
+      - "{disaster_kind} 대응 결과 보도자료"
+    note: "과거 사건마다 이름·기간을 밝히고 묶어서"
+  - key: manual
+    title: 매뉴얼의 현 단계 할 일
+    queries:
+      - "{disaster_kind} 위기관리 매뉴얼 {stage} 조치사항"
+  - key: messages
+    title: 재난문자·보도자료 문구 예
+    queries:
+      - "{disaster_kind} 재난문자 문구"
+      - "{disaster_kind} 주민 행동요령 보도자료"
+  - key: live
+    title: 실시간 상황(외부)
+    kind: live
+
+# PRD 4.4: 재난 회의는 R3 켬, R4 질문, R5 끔
+policy: {R1: include, R2: include_marked, R3: include, R4: ask, R5: exclude}
+external_query: auto
+external_sources: [kma_warning, safety_sms, policy_news, naver_news]
+max_questions: 3

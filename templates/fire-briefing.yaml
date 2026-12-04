@@ -1,0 +1,62 @@
+# 화재 감식 전 유관기관 브리핑 (PRD 3절 시나리오 1)
+name: fire-briefing
+title: 화재 감식 전 브리핑
+description: 감식 전에 확인할 발화 가설·볼 것, 유사 감정 사례, 제품 리콜, 관련 행정 자료를 근거와 함께 모은다.
+satsat: [fire, admin]            # 부를 샅샅 서버 (설정 PREP_SATSAT의 이름)
+
+slots:                           # 개요에서 뽑을 정보 칸 (public: 외부 질의어 재료가 될 수 있는 칸)
+  - key: place
+    label: 장소 유형
+    required: true
+    public: true
+    hint: "건물·공간 종류만 (예: 아파트 주방, 공업사 작업장). 번지·동호수는 넣지 않음"
+  - key: region
+    label: 지역(시군구까지)
+    public: true
+    hint: "시·군·구까지만. 동·번지·도로명 주소는 넣지 않음"
+  - key: product
+    label: 관련 제품·모델
+    public: true
+    ask_if_split: true
+    hint: "발화 관련 제품군·브랜드·모델명 (예: 김치냉장고, 부탄캔, 전기차)"
+  - key: ignition
+    label: 발화 추정 부위
+    hint: "개요에 적힌 소훼가 심한 곳·발화 추정 기기 (예: 엔진룸, 멀티탭 주변)"
+
+sections:
+  - key: hypotheses
+    title: 확인할 발화 가설과 볼 것
+    satsat: [fire]
+    queries:
+      - "{product} 화재 감정 SOP 확인할 점"
+      - "{place} {ignition} 발화 시 전기적 특이점"
+      - "{product} {ignition} 발화 가설 감식 방법"
+    note: "가설마다 현장에서 볼 것을 SOP 근거로. 원인을 판정하지 않는다"
+  - key: cases
+    title: 유사 감정 사례
+    satsat: [fire]
+    queries:
+      - "{product} 화재 감정 사례"
+      - "{place} {ignition} 화재 사례"
+  - key: recall
+    title: 제품 리콜
+    satsat: [fire]
+    queries:
+      - "{product} 리콜"
+    note: "자료가 없으면 '자료에서 확인되지 않음'"
+  - key: admin_record
+    title: 관련 행정 자료(재난문자·보도자료)
+    satsat: [admin]
+    queries:
+      - "{product} 화재 예방 보도자료"
+      - "{region} 화재 재난문자"
+  - key: live
+    title: 실시간 상황(외부)
+    kind: live
+
+# 등급별 기본 정책 (PRD 4.4: 화재 브리핑은 R3 이상 끔)
+# R4(뉴스)는 'ask' — 질의형이 confirm이라 사용자가 보낼 낱말을 허락했을 때만 조회된다
+policy: {R1: include, R2: include_marked, R3: exclude, R4: ask, R5: exclude}
+external_query: confirm          # 감식 전 사건은 아직 공개되지 않았을 수 있음 (P-07)
+external_sources: [naver_news]
+max_questions: 3

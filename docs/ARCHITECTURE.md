@@ -135,24 +135,25 @@ AuditLog     ts, user, action(login|deck|answer_question|external_query|export),
 
 ## 8. 덱 틀 (`templates/*.yaml`)
 
+실제 틀: `templates/fire-briefing.yaml` · `disaster-meeting.yaml`, 새 회의 종류는 `_example.yaml`을 복사. 규칙은 `src/prep/templates.py` 머리말과 P-10.
+
 ```yaml
-name: fire-briefing
+name: fire-briefing              # 파일 이름과 같게
 title: 화재 감식 전 브리핑
-satsat: [fire, admin]          # 부를 샅샅 서버 (설정의 이름)
-slots:                         # 개요에서 뽑을 필수 정보
-  - {key: place, label: 장소 유형, required: true}
-  - {key: product, label: 관련 제품·모델, required: false, ask_if_split: true}
-sections:
+satsat: [fire, admin]            # 부를 샅샅 서버 (PREP_SATSAT의 이름)
+slots:                           # 개요에서 뽑을 칸. public만 외부 질의어 재료
+  - {key: place, label: 장소 유형, required: true, public: true}
+  - {key: product, label: 관련 제품·모델, public: true, ask_if_split: true}
+  - {key: ignition, label: 발화 추정 부위}
+sections:                        # internal: 샅샅 하위 질문 1~3개 / live: 외부(틀당 하나)
   - key: hypotheses
     title: 확인할 발화 가설과 볼 것
-    queries: ["{place}에서 {product} 주변 발화 시 확인할 전기적 특이점", ...]
-  - key: cases
-    title: 유사 감식 사례
-    queries: ["{product} 화재 감정 사례"]
-  - key: recall
-    title: 제품 리콜
-    source: recall
-policy: {R1: include, R2: include_marked, R3: exclude, R4: exclude, R5: exclude}
+    satsat: [fire]
+    queries: ["{product} 화재 감정 SOP 확인할 점", "{place} {ignition} 발화 시 전기적 특이점"]
+  - {key: live, title: 실시간 상황(외부), kind: live}
+policy: {R1: include, R2: include_marked, R3: exclude, R4: ask, R5: exclude}
+external_query: confirm          # auto | confirm | off
+external_sources: [naver_news]   # prep.sources.CATALOG 이름
 max_questions: 3
 ```
 

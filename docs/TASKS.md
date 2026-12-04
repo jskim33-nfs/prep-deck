@@ -18,11 +18,12 @@
   - 네이버 뉴스 검색은 NAVER API HUB로 이관. 개정 특약(2026-09)으로 AI 입력 금지·저장 21일 상한 → P-09: 21일 뒤 삭제, 내보내기는 제목·원문 링크만
 - [ ] 시나리오 평가셋 10개 초안(화재 5·재난 5, 갈림 심기) → 사용자 확인
   - 초안 작성(2026-12-04, `eval/scenarios.jsonl`, git 제외): 재난 5는 샅샅 행정 합성 세계 기준, 화재 5는 개요만 — 근거 문서 이름·실제 갈림 여부는 사용자 확인 대기
+  - 화재 8개 근거 문서는 샅샅 화재 검색으로 채움(2026-12-04, 사용자 확인 전). 같은 SOP 여러 판(FA-325 3판 등)은 묻지 않고 최신 판 인용을 기대 동작으로
   - 추가(2026-12-04): 새 사건 4(진행 중 1건은 샅샅 합성 세계에 1보·2보만 넣어 만듦, 샅샅 0a10666) · 외부 자료 7(재난 4·화재 3) → 21개
 
 ## 1단계 — 덱 한 벌 나오기 (질문 없이)
 
-- [ ] 덱 틀 로더 + `templates/fire-briefing.yaml` · `disaster-meeting.yaml`
+- [x] 덱 틀 로더 + `templates/fire-briefing.yaml` · `disaster-meeting.yaml` · `_example.yaml` (2026-12-04, P-10): `prep.templates` — 칸(public·ask_if_split)·섹션(internal/live)·등급 정책·외부 출처 검사, 외부 출처 목록 `prep.sources.CATALOG`, 테스트 30개
 - [ ] 샅샅 클라이언트 (여러 서버, 토큰, 재시도, 오류 시 섹션만 실패)
 - [ ] 흐름: intake(칸 추출) → plan(하위 질문) → research → compose → verify
 - [ ] 암호화 저장: 덱·단계 상태 (재시작 후 이어서)
