@@ -9,10 +9,10 @@
   --muted: #556174;
   --line: #d3dbe6;
   --line-soft: #e6ebf2;
-  --top: #1636b0;
+  --top: #183aba;
   --top-ink: #dbe4ff;
-  --action: #1c45c9;
-  --action-hover: #1636b0;
+  --action: #1e4ad4;
+  --action-hover: #183aba;
   --action-soft: #e8eeff;
   --mark: #ffd84a;
   --mark-ink: #3b2e00;
@@ -48,7 +48,7 @@ a:hover { text-decoration: underline; }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); }
 .brand:hover { text-decoration: none; }
 .brand img { width: 34px; height: 34px; display: block; }
-.brand .word { font-family: "Segoe UI Variable Display", "Segoe UI", var(--ui); font-size: 22px; font-weight: 900; letter-spacing: -0.03em; line-height: 1; color: #fff; display: inline-block; transform: skewX(-9deg); } /* 앞으로 기운 굵은 글자 — 속도감 */
+.brand .word { font-family: "Segoe UI Variable Display", "Segoe UI", var(--ui); font-size: 22px; font-weight: 900; letter-spacing: -0.03em; line-height: 1; color: #fff; display: inline-block; }
 .brand .word::after { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--mark); margin-left: 3px; border-radius: 1px; } /* 노란 네모 점 */
 .brand .name { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .brand .expand { font-family: "Segoe UI", var(--ui); font-size: 10.5px; font-weight: 500; letter-spacing: 0.01em; line-height: 1; color: var(--top-ink); white-space: nowrap; } /* 줄임말 풀이 — 머리글자만 노랑 */
