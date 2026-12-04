@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import re
 import string
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from prep.agent.intake import scrub_public
@@ -174,3 +174,24 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
     plan = Plan(sections, model_ok)
     log.info("plan 섹션 %d, 하위 질문 %d", len(sections), plan.query_count)
     return plan
+
+
+def plan_to_dict(p: Plan) -> dict:
+    return asdict(p)
+
+
+def plan_from_dict(raw: dict) -> Plan:
+    return Plan(
+        [
+            SectionPlan(
+                s["key"],
+                s["title"],
+                s["kind"],
+                tuple(s["servers"]),
+                [SubQuery(q["text"], q["origin"]) for q in s["queries"]],
+                list(s["blocked_by"]),
+            )  # fmt: skip
+            for s in raw["sections"]
+        ],
+        raw["model_ok"],
+    )

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 NO_DATA_TEXT = "자료에서 확인되지 않음"
@@ -103,3 +103,27 @@ class Deck:
         """출처 목록: 덱 문장이 실제로 쓴 근거만, 번호 순."""
         used = {e for x in self.all_sentences for e in x.evidence_ids}
         return [self.evidence[e] for e in sorted(used, key=lambda k: int(k[1:]))]
+
+
+# ───────── 저장용 변환 (암호화 DB에 JSON으로) ─────────
+
+
+def deck_to_dict(d: Deck) -> dict:
+    return asdict(d)
+
+
+def deck_from_dict(raw: dict) -> Deck:
+    sections = [
+        DeckSection(
+            **{k: v for k, v in s.items() if k not in ("claims", "sentences")},
+            claims=[Claim(**c) for c in s["claims"]],
+            sentences=[Sentence(**x) for x in s["sentences"]],
+        )
+        for s in raw["sections"]
+    ]
+    return Deck(
+        **{k: v for k, v in raw.items() if k not in ("sections", "evidence", "check")},
+        sections=sections,
+        evidence={k: Evidence(**e) for k, e in raw["evidence"].items()},
+        check=[CheckItem(**c) for c in raw["check"]],
+    )
