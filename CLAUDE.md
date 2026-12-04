@@ -11,12 +11,13 @@
 - 진행 상태: docs/TASKS.md · 평가: docs/EVALUATION.md · 결정 기록: docs/DECISIONS.md
 - 샅샅 저장소: `E:\SATSAT` (API 계약은 ARCHITECTURE 5절. 샅샅 쪽 변경은 샅샅 저장소에서 따로 커밋)
 
-## 명령어 (Windows, 저장소 루트에서 `.venv` 사용) — 골격 작업 뒤 확정
-- 가상환경: `py -3.11 -m venv .venv` → 설치: `.venv\Scripts\python -m pip install -e ".[dev]"`
+## 명령어 (Windows, 저장소 루트에서 `.venv` 사용)
+- 가상환경: `py -3.11 -m venv .venv` → 샅샅 먼저 `.venv\Scripts\python -m pip install -e E:\SATSAT` → `.venv\Scripts\python -m pip install -e ".[dev]"`
+- 최초 설정: `.venv\Scripts\python -m prep.cli key init`(PREP 키, 샅샅 키와 별개) → `key backup --out <PC 밖>` → `user add <이름>`
 - 테스트: `.venv\Scripts\python -m pytest` ← 기능을 끝내면 반드시 실행
 - 린트/포맷: `.venv\Scripts\ruff check . && .venv\Scripts\ruff format .`
 - 서버: `.venv\Scripts\uvicorn prep.web.app:app` (기본 포트 8002, 루프백)
-- 설정: `.env.example` 참고, `PREP_DATA_DIR`는 저장소 밖, 샅샅 데이터 폴더와도 겹치지 않게
+- 설정: `.env.example` 참고(저장소 `.env`를 읽음), `PREP_DATA_DIR`는 저장소 밖 새 폴더(샅샅 데이터 폴더면 거부)
 
 ## 기술 규칙
 - Python 3.11+, 타입 힌트 필수. 모듈 경계는 `src/prep/` 하위 패키지를 따른다.

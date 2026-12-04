@@ -26,7 +26,7 @@
  agent ─ 덱 작업(job) 상태 기계
      │   intake → plan → research → checkpoint ⇄ (사용자 답) → compose → verify → done
      │
-     ├─▶ satsat client ──HTTP(루프백, 서비스 토큰)──▶ 샅샅 화재 :8000 · 샅샅 행정 :8001
+     ├─▶ client (샅샅) ──HTTP(루프백, 서비스 토큰)──▶ 샅샅 화재 :8000 · 샅샅 행정 :8001
      ├─▶ sources ─ 외부 공개 자료 (주기 수집형 → 로컬 저장 / 질의형 → 동의 후)
      ├─▶ models ─ 로컬 LLM (Ollama gemma4:31b — 샅샅과 같은 모델을 공유)
      ├─▶ store ─ 암호화 저장 (덱·질문·외부 수집 본문)
@@ -162,7 +162,8 @@ PREP-Deck/
 ├─ CLAUDE.md
 ├─ docs/                 PRD, ARCHITECTURE, SECURITY, TASKS, EVALUATION, DECISIONS
 ├─ src/prep/
-│  ├─ web/  agent/  satsat/  sources/  models/  store/  export/
+│  ├─ web/  agent/  client/(샅샅 API)  sources/  models/  export/
+│  ├─ store.py           암호화 저장 (샅샅 Storage + PREP 키)
 │  ├─ templates.py       덱 틀 로더
 │  ├─ config.py  cli.py
 ├─ templates/            fire-briefing.yaml · disaster-meeting.yaml · _example.yaml

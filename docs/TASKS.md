@@ -9,7 +9,8 @@
 
 - [x] 설계 문서 초안 (CLAUDE.md, PRD, ARCHITECTURE, SECURITY, EVALUATION, DECISIONS, TASKS) (2026-12-04)
 - [x] 미정 사항 결정 (2026-12-04): Q1 질의형 외부 검색 1차부터(P-07), Q5 샅샅 라이브러리 공유(P-06), Q6 GitHub private 저장소
-- [ ] 저장소 골격: `src/prep/` 하위 패키지, `pyproject.toml`, `.gitignore`, `.env.example`, 테스트 실행 확인
+- [x] 저장소 골격 (2026-12-04): `src/prep/`(web·agent·client·sources·models·export), `config.py`(샅샅 주소 규칙·외부 출처 허용 목록·`.env` 읽기), `store.py`(샅샅 Storage + PREP 별도 키 `prep-master-key`, 데이터 폴더 표식), `cli.py`(key·user), 테스트 7개
+  - 샅샅 쪽: 키 제공자에 자격 증명 이름·설명 인자 추가(샅샅 d05bf5b)
 - [x] **샅샅 쪽 API 계약 — 서비스 토큰** (샅샅 D-45, 2026-12-04): `Authorization: Bearer sst_…` + `X-On-Behalf-Of`, 서비스 속도 제한(사람의 5배), 관리 기능 차단. 발급 `python -m satsat.cli --data-dir <샅샅 데이터> token issue prep` (화재·행정 서버마다 따로)
   - [ ] 검색 결과 메타 — 문서 등급은 샅샅이 아직 매기지 않음. 1차는 `snippet_source`(text/ocr/figure)와 답변 문장 종류로 R1·R2 구분
 - [ ] 외부 1차 출처 조사(Q4): 뉴스 검색 API(키·한도·약관), 정책브리핑·재난문자·기상특보의 제공 방식(RSS/API)
