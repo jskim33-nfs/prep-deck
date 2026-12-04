@@ -46,7 +46,8 @@
   | 데이터 | 호출 | 변수 | 라이선스 |
   |---|---|---|---|
   | 문화체육관광부_정책브리핑_정책뉴스 (15095335) | `https://apis.data.go.kr/1371000/policyNewsService2` (XML) | `serviceKey`·`startDate`·`endDate` | 1유형 |
-  - 정책뉴스: 기능(경로) 이름이 상세 페이지에 없음. `policyNewsList` 등 추정 이름은 모두 `12 NO_OPENAPI_SERVICE_ERROR`(2026-12-04) → 활용신청 상세의 요청 주소로 확인
+  - 정책뉴스 호출: `…/policyNewsService2/policyNewsList2?serviceKey&startDate&endDate`(yyyymmdd) → `resultCode 0`, XML(2026-12-04, 3일 33건). 기사 필드: `NewsItemId`·`Title`·`DataContents`(HTML 본문)·`MinisterCode`(부처)·`ApproveDate`·`ModifyDate`·`OriginalUrl`·`KoglType`·`ContentsType`·`ContentsStatus`·`GroupingCode`
+  - **기사마다 공공누리 유형(`KoglType`)이 다름** → 커넥터는 유형을 함께 저장하고, 1유형이 아니면 본문을 고치지 않고 제목·링크 위주로 표시(정책브리핑 공지: "공공누리가 부착되지 않은 자료는 담당자와 협의")
   | 과학기술정보통신부_보도자료 (15074632) | `https://apis.data.go.kr/1721000/msitpressreleaseinfo` | `serviceKey`·`pageNo`·`numOfRows` (날짜 조건 없음) | 제한 없음 |
   | 재정경제부_보도자료 (15162042) | `https://apis.data.go.kr/1053000/brief` | `serviceKey`·`start_date`·`end_date` | 1유형 |
 - 재난 회의에 필요한 것은 **행정안전부·소방청·산림청·기상청 등 재난 부처 보도자료**인데, 이들 부처의 보도자료 API 제공 여부는 [미확인]. 정책뉴스 API는 "정책뉴스"(기사)이지 보도자료 원문이 아님
