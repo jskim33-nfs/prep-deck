@@ -60,4 +60,5 @@ sections:
 policy: {R1: include, R2: include_marked, R3: exclude, R4: ask, R5: exclude}
 external_query: confirm          # 감식 전 사건은 아직 공개되지 않았을 수 있음 (P-07)
 external_sources: [naver_news]
+news_query: "{region} {place} {product} 화재"   # 공개 칸만, 보내기 전에 확인 (sources/query.py)
 max_questions: 3

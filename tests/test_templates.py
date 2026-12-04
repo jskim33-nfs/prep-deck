@@ -174,6 +174,7 @@ def _external(**kw: object) -> dict:
     d["policy"] = {**d["policy"], "R3": "include", "R4": "ask"}
     d["external_sources"] = ["kma_warning", "naver_news"]
     d["external_query"] = "auto"
+    d["news_query"] = "{topic} 소식"
     d.update(kw)
     return d
 
@@ -216,6 +217,11 @@ def test_external_template_valid(tmp_path: Path) -> None:
         ),  # fmt: skip
         # 질의형인데 public 칸이 없음
         ({"slots": [{"key": "topic", "label": "주제"}]}, "public 칸"),
+        # 질의형인데 검색어 틀이 없음
+        ({"news_query": ""}, "news_query"),
+        # 검색어 틀에 공개 칸이 아닌 칸(사람) → 밖으로 나갈 수 있으므로 거부
+        ({"news_query": "{topic} {person}"}, "public 칸이 아닙니다"),
+        ({"news_query": "고정 낱말만"}, "칸 자리"),
     ],
 )
 def test_external_rules(tmp_path: Path, change: dict, msg: str) -> None:

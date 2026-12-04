@@ -37,11 +37,14 @@ from satsat.store.storage import Storage
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
 from prep.agent.deck import NO_DATA_TEXT, Deck, Question
+from prep.agent.external import visible_external
 from prep.agent.pipeline import new_job
 from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.models import JsonModel, ModelError, make_model
+from prep.sources import CATALOG
+from prep.sources.live import ExternalSources
 from prep.store import open_store
 from prep.templates import Template, load_templates
 from prep.web.runner import DeckRunner
@@ -72,6 +75,7 @@ STAGE_LABELS = {
     "intake": "개요에서 정보 뽑기",
     "plan": "물어볼 것 정하기",
     "research": "샅샅에서 자료 찾기",
+    "external": "실시간 외부 자료",
     "compose": "문장 고르기",
     "checkpoint": "갈리는 곳 점검",
     "verify": "근거 확인",
@@ -125,8 +129,30 @@ def _is_public(path: str) -> bool:
 # ───────── 덱 → 화면 ─────────
 
 
-def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
-    """화면에 필요한 것만 (샅샅 후보 문장·하위 질문 원문은 보내지 않음)."""
+def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
+    """실시간(외부) 구획: 받은 그대로 + 출처·게시·수집 시각·등급. 정책상 뺀 등급은 건수만."""
+    if t is None or not t.has_live:
+        return {}
+    shown = visible_external(t, deck)
+    return {
+        "sources": [{"name": n, "label": CATALOG[n].label, "connected": n in connected}
+                    for n in t.external_sources],
+        "queries": [{"source": CATALOG[q.source].label, "text": q.text, "status": q.status,
+                     "sent_at": q.sent_at, "count": q.count, "purged": q.purged}
+                    for q in deck.external_queries],
+        "items": [{"id": x.id, "source": CATALOG[x.source].label, "tier": x.tier,
+                   "title": x.title, "url": x.url, "description": x.description,
+                   "published_at": x.published_at, "fetched_at": x.fetched_at}
+                  for x in shown],
+        "hidden": len(deck.external) - len(shown),
+    }  # fmt: skip
+
+
+def deck_view(
+    deck: Deck, t: Template | None, info: dict, connected: list[str] | None = None
+) -> dict:
+    """화면에 필요한 것만 (샅샅 후보 문장·하위 질문 원문은 보내지 않음).
+    connected: 이 틀에서 실제로 부를 수 있는 외부 출처 (설정 허용 목록·키)."""
 
     def sent(x: Any) -> dict:
         return {"id": x.id, "text": x.text, "evidence": x.evidence_ids, "kind": x.kind,
@@ -164,6 +190,8 @@ def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
         return "·".join(titles[k] for k in keys if k in titles)
 
     def label_of(q: Question) -> str:
+        if q.kind == "외부":
+            return "보냄" if q.answer == "send" else "보내지 않음"
         if q.kind == "부족":
             return q.answer or "그 정보 없이"
         return next((o.label for o in q.options if o.key == q.answer), "")
@@ -176,7 +204,9 @@ def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
         for q in deck.questions if not q.same_as
     ]  # fmt: skip
     history = [
-        {"section": q.section, "text": f"{q.item}: {label_of(q)} 기준으로 정리함",
+        {"section": q.section,
+         "text": f"외부 검색: {label_of(q)}" if q.kind == "외부"
+         else f"{q.item}: {label_of(q)} 기준으로 정리함",
          "by": "사용자 선택" if q.status == "answered" else "기본값"}
         for q in deck.questions if q.status != "open" and q.kind != "신뢰"
     ]  # fmt: skip
@@ -221,6 +251,7 @@ def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
             if k not in num
         ],
         "timings": deck.timings,
+        "live": live_view(deck, t, connected or []),
     }
 
 
@@ -372,7 +403,9 @@ def create_app(ctx: PrepContext) -> FastAPI:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
         t = ctx.templates.get(job.deck.template)
         info = {"id": deck_id} | meta
-        return deck_view(job.deck, t, info)
+        src = ctx.runner.sources
+        connected = src.query_sources(t) if src and t else []
+        return deck_view(job.deck, t, info, connected)
 
     @app.post("/api/decks/{deck_id}/answers")
     def api_deck_answers(deck_id: str, body: AnswerBody, request: Request) -> dict:
@@ -454,8 +487,17 @@ def build_context(settings: Settings, storage: Storage | None = None) -> PrepCon
         except ModelError:
             return None  # 모델 없이도 덱은 끝까지 (샅샅 문장 그대로)
 
-    runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool)
-    return PrepContext(settings, storage.connect(), store, templates, runner)
+    conn = storage.connect()
+    lock = threading.RLock()
+
+    def audit(user: str, action: str, target: str) -> None:
+        with lock:
+            auth.audit(conn, user, action, target, "server")
+
+    sources = ExternalSources(settings.external_sources, settings.external_keys)
+    runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool,
+                        sources=sources, audit=audit)  # fmt: skip
+    return PrepContext(settings, conn, store, templates, runner, lock=lock)
 
 
 _app: FastAPI | None = None

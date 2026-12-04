@@ -6,6 +6,8 @@
   돌려준다(있는지조차 알리지 않음).
 - 단계 기록(deck_steps)에는 단계·상태·시각·초만 (ARCHITECTURE 7절 Step).
 - 보관 기간(PREP_RETENTION_DAYS, Q3 기본 30일)이 지난 덱은 `purge_expired`가 지운다.
+  외부 자료 중 출처 약관상 더 일찍 지워야 하는 것(네이버 뉴스 21일, P-09)은 덱에서 그 결과만 지운다
+  (`ext_expires_at` = 덱 안 외부 자료의 가장 이른 삭제 시각).
 - 로그에는 덱 ID 앞 8글자·단계·숫자만.
 """
 
@@ -39,7 +41,8 @@ CREATE TABLE IF NOT EXISTS decks (
     state       TEXT NOT NULL,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    expires_at  TEXT NOT NULL
+    expires_at  TEXT NOT NULL,
+    ext_expires_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS decks_owner ON decks(owner, created_at);
 CREATE TABLE IF NOT EXISTS deck_answers (
@@ -79,6 +82,24 @@ def _iso(t: datetime) -> str:
     return t.astimezone(UTC).isoformat(timespec="seconds")
 
 
+def _ext_expires(job: Job) -> str:
+    times = [datetime.fromisoformat(x.expires_at) for x in job.deck.external if x.expires_at]
+    return _iso(min(times)) if times else ""
+
+
+def drop_expired_external(job: Job, now: datetime) -> int:
+    """보관 기간이 지난 외부 자료를 덱에서 뺀다. 보낸 낱말·시각은 남기고 '지움' 표시."""
+    d = job.deck
+    gone = [x for x in d.external if x.expires_at and datetime.fromisoformat(x.expires_at) <= now]
+    if not gone:
+        return 0
+    d.external = [x for x in d.external if x not in gone]
+    for q in d.external_queries:
+        if any(x.source == q.source for x in gone):
+            q.purged = True
+    return len(gone)
+
+
 class DeckStore:
     def __init__(
         self, storage: Storage, *, retention_days: int = 30, now: Callable[[], datetime] = _now
@@ -90,6 +111,11 @@ class DeckStore:
         with self._lock:
             self._conn.execute("PRAGMA secure_delete = ON")  # 지운 덱의 쪽을 0으로 덮음
             self._conn.executescript(_SCHEMA)
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(decks)")}
+            if "ext_expires_at" not in cols:  # 외부 자료 전에 만든 DB
+                self._conn.execute(
+                    "ALTER TABLE decks ADD COLUMN ext_expires_at TEXT NOT NULL DEFAULT ''"
+                )
             self._conn.commit()
 
     def close(self) -> None:
@@ -103,10 +129,10 @@ class DeckStore:
         now = self._now()
         with self._lock:
             self._conn.execute(
-                "INSERT INTO decks VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO decks VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (deck_id, owner, job.deck.template, job.stage, "running",
                  json.dumps(job.to_dict(), ensure_ascii=False), _iso(now), _iso(now),
-                 _iso(now + self._retention)),
+                 _iso(now + self._retention), _ext_expires(job)),
             )  # fmt: skip
             self._step(deck_id, job.stage, "running")
             self._conn.commit()
@@ -119,9 +145,10 @@ class DeckStore:
             raise ValueError("알 수 없는 상태")
         with self._lock:
             cur = self._conn.execute(
-                "UPDATE decks SET stage=?, status=?, state=?, updated_at=? WHERE id=?",
+                "UPDATE decks SET stage=?, status=?, state=?, updated_at=?, ext_expires_at=? "
+                "WHERE id=?",
                 (job.stage, status, json.dumps(job.to_dict(), ensure_ascii=False),
-                 _iso(self._now()), deck_id),
+                 _iso(self._now()), _ext_expires(job), deck_id),
             )  # fmt: skip
             if cur.rowcount != 1:
                 raise KeyError("덱이 없습니다.")
@@ -240,9 +267,24 @@ class DeckStore:
         return cur.rowcount == 1
 
     def purge_expired(self) -> int:
+        now = self._now()
         with self._lock:
-            cur = self._conn.execute("DELETE FROM decks WHERE expires_at<=?", (_iso(self._now()),))
+            cur = self._conn.execute("DELETE FROM decks WHERE expires_at<=?", (_iso(now),))
+            rows = self._conn.execute(
+                "SELECT id, state FROM decks WHERE ext_expires_at!='' AND ext_expires_at<=?",
+                (_iso(now),),
+            ).fetchall()
+            dropped = 0
+            for deck_id, state in rows:
+                job = Job.from_dict(json.loads(state))
+                dropped += drop_expired_external(job, now)
+                self._conn.execute(
+                    "UPDATE decks SET state=?, ext_expires_at=? WHERE id=?",
+                    (json.dumps(job.to_dict(), ensure_ascii=False), _ext_expires(job), deck_id),
+                )
             self._conn.commit()
+            if dropped:
+                log.info("보관 기간 지난 외부 자료 %d건 삭제", dropped)
             # WAL에 남은 지운 쪽도 정리 (SQLCipher라 원래 암호문이지만 보관 기간 뜻대로)
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         if cur.rowcount:

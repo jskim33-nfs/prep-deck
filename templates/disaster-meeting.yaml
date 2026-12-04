@@ -55,4 +55,5 @@ sections:
 policy: {R1: include, R2: include_marked, R3: include, R4: ask, R5: exclude}
 external_query: auto
 external_sources: [kma_warning, safety_sms, policy_news, naver_news]
+news_query: "{disaster_name} {region} {disaster_kind}"   # 공개 칸만 (sources/query.py)
 max_questions: 3

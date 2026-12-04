@@ -2,9 +2,9 @@
 // 덱 화면: 만드는 중이면 진행 단계(SSE), 끝나면 보고서 한 장. 근거 꼬리표 → 오른쪽 안내 → 샅샅 원본
 const ROMAN = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ"];
 const SERVER = { fire: "화재 샅샅", admin: "행정 샅샅" };
-const STEP_ORDER = ["intake", "plan", "research", "checkpoint", "compose", "verify"];
-const CHECK_ORDER = ["기본값 적용", "검증 실패", "등급 확인", "섹션 제외", "자료 없음", "정보 부족", "서버 오류"];
-const KIND = { "값갈림": "값이 갈림", "대상갈림": "대상이 갈림", "부족": "정보 필요", "신뢰": "자료 신뢰" };
+const STEP_ORDER = ["intake", "plan", "research", "external", "checkpoint", "compose", "verify"];
+const CHECK_ORDER = ["기본값 적용", "검증 실패", "등급 확인", "섹션 제외", "자료 없음", "정보 부족", "서버 오류", "외부 자료 오류"];
+const KIND = { "값갈림": "값이 갈림", "대상갈림": "대상이 갈림", "부족": "정보 필요", "신뢰": "자료 신뢰", "외부": "외부 검색" };
 const CHECK_HELP = {
   "기본값 적용": "기본값으로 정리한 곳 — 답하면 다시 정리합니다",
   "검증 실패": "근거와 맞지 않아 본문에서 뺀 문장",
@@ -13,7 +13,9 @@ const CHECK_HELP = {
   "자료 없음": "자료에서 확인되지 않은 섹션",
   "정보 부족": "개요에 없어서 채우지 못한 정보",
   "서버 오류": "자료를 받지 못한 곳",
+  "외부 자료 오류": "외부 자료를 받지 못한 곳",
 };
+const TIER = { R3: "공공 공식", R4: "언론", R5: "SNS" };
 
 const id = new URLSearchParams(location.search).get("id") || "";
 const sheet = document.getElementById("sheet");
@@ -137,7 +139,7 @@ function renderDeck(d) {
   for (const s of d.sections) {
     let body;
     if (s.kind === "live") {
-      body = el("p", { class: "pending", text: "외부 실시간 자료(기상특보·재난문자·뉴스)는 다음 단계에서 붙습니다. 지금은 내부 자료만 담았습니다." });
+      body = liveBlock(d.live || {});
     } else if (s.sentences.length) {
       body = el("ul", { class: "items" }, s.sentences.map(sentence));
     } else {
@@ -173,6 +175,63 @@ function renderDeck(d) {
   renderAsks(d);
   document.getElementById("tools-panel").hidden = false;
   document.title = `PREP — ${d.template_title}`;
+}
+
+// ───────── 실시간(외부) 구획 ─────────
+// 외부 자료는 받은 그대로 보여 준다(고치지 않음). 출처가 준 <b> 강조만 굵게 그리고 글자 참조를 풀어 쓴다.
+
+const ENT = { "&quot;": '"', "&amp;": "&", "&lt;": "<", "&gt;": ">", "&#39;": "'", "&apos;": "'" };
+function asGiven(text) {
+  const out = [];
+  let bold = false;
+  for (const part of String(text || "").split(/(<\/?b>)/i)) {
+    if (/^<b>$/i.test(part)) { bold = true; continue; }
+    if (/^<\/b>$/i.test(part)) { bold = false; continue; }
+    if (!part) continue;
+    const t = part.replace(/&(quot|amp|lt|gt|#39|apos);/g, (m) => ENT[m]);
+    out.push(bold ? el("b", { text: t }) : t);
+  }
+  return out;
+}
+
+const QSTATE = {
+  pending: "아직 보내지 않음 — 보낼지 정하면 찾습니다",
+  declined: "보내지 않기로 함",
+  error: "받지 못함",
+};
+
+function liveBlock(live) {
+  const rows = [];
+  rows.push(el("p", { class: "live-note", text: "외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요." }));
+  for (const q of live.queries || []) {
+    const state = q.status === "sent"
+      ? (q.purged ? `보관 기간이 지나 결과를 지웠습니다 (보낸 때 ${fmtTime(q.sent_at)})` : `보낸 때 ${fmtTime(q.sent_at)} · ${q.count}건`)
+      : QSTATE[q.status] || q.status;
+    rows.push(el("p", { class: "sent-words" },
+      el("span", { class: "k", text: "외부 검색에 쓴 낱말" }), el("q", { text: q.text }),
+      el("span", { class: "src", text: ` ${q.source} · ${state}` })));
+  }
+  const items = live.items || [];
+  if (items.length) {
+    rows.push(el("ul", { class: "ext-items" }, items.map((x) =>
+      el("li", {},
+        el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
+        x.description ? el("p", { class: "desc" }, asGiven(x.description)) : null,
+        el("p", { class: "ext-meta" },
+          el("span", { class: `tier ${x.tier}`, text: `${x.tier} ${TIER[x.tier] || ""}` }),
+          ` ${x.source}`,
+          x.published_at ? ` · 게시 ${fmtTime(x.published_at)}` : "",
+          ` · 받음 ${fmtTime(x.fetched_at)}`)))));
+  }
+  if (live.hidden) {
+    rows.push(el("p", { class: "none", text: `${live.hidden}건은 등급 정책상 넣지 않았습니다. 넣으려면 위 '정해 주세요'나 확인 필요에서 답하세요.` }));
+  }
+  const off = (live.sources || []).filter((s) => !s.connected).map((s) => s.label);
+  if (off.length) rows.push(el("p", { class: "src off", text: `연결되지 않은 출처: ${off.join(", ")}` }));
+  if (!(live.queries || []).length && !items.length) {
+    rows.push(el("p", { class: "none", text: "받은 외부 자료가 없습니다." }));
+  }
+  return el("div", { class: "live" }, rows);
 }
 
 // ───────── 질문 카드 ─────────

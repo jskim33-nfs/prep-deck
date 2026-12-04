@@ -79,6 +79,8 @@ class Template:
     max_questions: int = MAX_QUESTIONS_LIMIT
     external_query: Literal["auto", "confirm", "off"] = "off"
     external_sources: tuple[str, ...] = ()
+    # 질의형 외부 검색어 틀 (`{칸}`은 public 칸만 — sources/query.py가 채운다)
+    news_query: str = ""
     description: str = ""
     source_path: Path | None = field(default=None, compare=False)
 
@@ -198,6 +200,7 @@ def _build(raw: dict, fname: str) -> Template:
             if raw.get("external_query") is False
             else raw.get("external_query", "off"),
             external_sources=tuple(str(x) for x in raw.get("external_sources") or []),
+            news_query=str(raw.get("news_query", "")).strip(),
             description=str(raw.get("description", "")),
         )
     except (AttributeError, TypeError, ValueError) as e:
@@ -283,6 +286,15 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
         raise bad("외부 출처를 쓰려면 실시간(kind: live) 섹션이 있어야 합니다(내부와 섞지 않음).")
     if t.external_query != "off" and not t.public_slot_keys:
         raise bad("질의형 외부 검색을 켜려면 public 칸이 하나 이상 있어야 합니다.")
+    if t.external_query != "off" and not t.news_query:
+        raise bad("질의형 외부 검색을 켜려면 news_query(검색어 틀)가 있어야 합니다.")
+    if t.news_query:
+        names = _placeholders(t.news_query, fname)
+        if not names:
+            raise bad("news_query에는 칸 자리({칸})가 하나 이상 있어야 합니다.")
+        for n in names:
+            if n not in t.public_slot_keys:  # 사람·주소 칸이 검색어로 나가지 않게
+                raise bad(f"news_query의 '{{{n}}}'는 public 칸이 아닙니다.")
 
     return Template(**{**t.__dict__, "source_path": path})
 

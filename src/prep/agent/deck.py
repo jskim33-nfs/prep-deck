@@ -2,7 +2,8 @@
 
 - 근거 번호(E1, E2 …)는 덱 전체에서 하나. 같은 (서버·문서·쪽)은 같은 번호.
 - 문장 kind: quote(샅샅 원문 인용을 고치지 않고 그대로) · summary(AI 요약이거나 다듬은 문장).
-- 등급 R1(내부 원문) · R2(AI 판독·AI 요약만) — 외부(R3~R5)는 실시간 구획에서만 (다음 작업).
+- 등급 R1(내부 원문) · R2(AI 판독·AI 요약만) — 외부(R3~R5)는 실시간 구획(`external`)에만.
+  외부 자료는 문장(Sentence)이 되지 않는다: 받은 그대로 따로 보여 주고 LLM에 넣지 않는다(P-09).
 """
 
 from __future__ import annotations
@@ -15,9 +16,16 @@ NO_DATA_TEXT = "자료에서 확인되지 않음"
 SentenceKind = Literal["quote", "summary"]
 SectionStatus = Literal["ok", "no_data", "blocked", "failed", "not_ready"]
 CheckKind = Literal[
-    "검증 실패", "자료 없음", "정보 부족", "서버 오류", "등급 확인", "섹션 제외", "기본값 적용"
+    "검증 실패",
+    "자료 없음",
+    "정보 부족",
+    "서버 오류",
+    "등급 확인",
+    "섹션 제외",
+    "기본값 적용",
+    "외부 자료 오류",
 ]
-QuestionKind = Literal["값갈림", "대상갈림", "부족", "신뢰"]
+QuestionKind = Literal["값갈림", "대상갈림", "부족", "신뢰", "외부"]
 # open: 화면에 띄움 · answered: 사용자가 답함 · defaulted: 기본값으로 처리(언제든 답할 수 있음)
 QuestionStatus = Literal["open", "answered", "defaulted"]
 FREE_TEXT = "__text__"  # 정보 부족 질문: 선택지 대신 글로 답함
@@ -67,6 +75,34 @@ class CheckItem:
     text: str  # 확인할 문장 또는 설명
     reason: str
     evidence_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ExternalItem:
+    """외부 자료 한 건. 제목·설명은 받은 그대로(강조 태그 포함) — 화면이 그릴 때만 처리한다."""
+
+    id: str  # X1 …
+    source: str  # prep.sources.CATALOG 이름
+    tier: str  # R3 · R4 · R5
+    title: str
+    url: str  # 원문 링크
+    description: str = ""
+    published_at: str = ""  # ISO (출처가 준 게시 시각)
+    fetched_at: str = ""  # ISO (받은 시각)
+    expires_at: str = ""  # ISO — 출처 약관상 지워야 할 때 (네이버 21일, P-09)
+
+
+@dataclass
+class ExternalQuery:
+    """질의형 출처에 보낸(또는 보내려는) 검색어 — 덱 화면 '외부 검색에 쓴 낱말'."""
+
+    source: str
+    text: str
+    status: Literal["pending", "sent", "declined", "error"] = "pending"
+    sent_at: str = ""
+    count: int = 0
+    error: str = ""
+    purged: bool = False  # 보관 기간이 지나 결과를 지움
 
 
 @dataclass
@@ -130,6 +166,8 @@ class Deck:
     ask: bool = True  # False = "묻지 말고 진행" (모든 질문 기본값)
     questions: list[Question] = field(default_factory=list)
     tier_answers: dict[str, str] = field(default_factory=dict)  # 등급 → include|exclude (신뢰 질문)
+    external: list[ExternalItem] = field(default_factory=list)
+    external_queries: list[ExternalQuery] = field(default_factory=list)
 
     def question(self, qid: str) -> Question | None:
         return next((q for q in self.questions if q.id == qid), None)
@@ -173,11 +211,13 @@ def deck_from_dict(raw: dict) -> Deck:
         )
         for q in raw.get("questions", [])
     ]
-    skip = ("sections", "evidence", "check", "questions")
+    skip = ("sections", "evidence", "check", "questions", "external", "external_queries")
     return Deck(
         **{k: v for k, v in raw.items() if k not in skip},
         sections=sections,
         evidence={k: Evidence(**e) for k, e in raw["evidence"].items()},
         check=[CheckItem(**c) for c in raw["check"]],
         questions=questions,
+        external=[ExternalItem(**x) for x in raw.get("external", [])],
+        external_queries=[ExternalQuery(**x) for x in raw.get("external_queries", [])],
     )

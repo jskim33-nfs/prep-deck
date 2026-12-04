@@ -19,4 +19,5 @@ sections:
 policy: {R1: include, R2: include_marked, R3: exclude, R4: exclude, R5: exclude}
 external_query: off              # auto | confirm | off
 external_sources: []             # kma_warning · safety_sms · policy_news · naver_news
+# news_query: "{region} {product}"  # 질의형을 켜면 필요. public 칸만 쓸 수 있음
 max_questions: 3

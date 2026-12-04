@@ -42,11 +42,25 @@ class SatsatServer:
 
 
 @dataclass(frozen=True)
+class ExternalKeys:
+    """외부 출처 인증 정보 (`.env`에만, 사용자가 직접 발급 — SOURCES 6절).
+
+    화면·로그에 내지 않는다.
+    """
+
+    data_go_kr: str = field(default="", repr=False)
+    safetydata: str = field(default="", repr=False)
+    naver_id: str = field(default="", repr=False)
+    naver_secret: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True)
 class Settings:
     data_dir: Path
     satsat: tuple[SatsatServer, ...] = ()
     model: str = DEFAULT_MODEL
     external_sources: tuple[str, ...] = ()
+    external_keys: ExternalKeys = field(default_factory=ExternalKeys, repr=False)
     port: int = DEFAULT_PORT
     retention_days: int = 30
     templates_dir: Path = field(default=REPO_ROOT / "templates")
@@ -131,6 +145,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model=env.get("PREP_MODEL", "").strip() or DEFAULT_MODEL,
         external_sources=tuple(
             s.strip() for s in env.get("PREP_EXTERNAL_SOURCES", "").split(",") if s.strip()
+        ),
+        external_keys=ExternalKeys(
+            data_go_kr=env.get("PREP_DATA_GO_KR_KEY", "").strip(),
+            safetydata=env.get("PREP_SAFETYDATA_KEY", "").strip(),
+            naver_id=env.get("PREP_NAVER_CLIENT_ID", "").strip(),
+            naver_secret=env.get("PREP_NAVER_CLIENT_SECRET", "").strip(),
         ),
         port=port,
         retention_days=retention,

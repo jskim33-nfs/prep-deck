@@ -21,6 +21,7 @@ from prep.agent.pipeline import STAGES, run_job
 from prep.client.satsat import SatsatPool
 from prep.deckstore import DeckStore
 from prep.models import JsonModel
+from prep.sources.live import ExternalSources
 from prep.templates import Template
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,12 @@ class DeckRunner:
         *,
         model_factory: Callable[[], JsonModel | None],
         pool: SatsatPool,
+        sources: ExternalSources | None = None,
+        audit: Callable[[str, str, str], None] | None = None,
     ) -> None:
+        """sources: 외부 출처(없으면 외부 연결 없음) · audit(사용자, 행동, 대상): 감사 로그."""
+        self.sources = sources
+        self.audit = audit
         self.store = store
         self.templates = templates
         self.model_factory = model_factory
@@ -118,6 +124,10 @@ class DeckRunner:
             self._emit(deck_id, {"stage": stage, "section": titles.get(section, ""), "i": i,
                                  "n": n})  # fmt: skip
 
+        def on_query(source: str, text: str) -> None:
+            if self.audit:  # 보낸 낱말은 감사 로그에 (앱 로그에는 남기지 않음)
+                self.audit(owner, "external_query", f"{deck_id}:{source}:{text}")
+
         try:
             if t is None:
                 raise LookupError("틀이 없습니다.")
@@ -132,7 +142,8 @@ class DeckRunner:
                 if job.done:
                     break
                 run_job(job, t, model=model, pool=self.pool, user=owner, progress=progress,
-                        save=lambda j: self.store.save(deck_id, j))  # fmt: skip
+                        save=lambda j: self.store.save(deck_id, j), sources=self.sources,
+                        on_query=on_query)  # fmt: skip
             self.store.save(deck_id, job, status="done")
             self._emit(deck_id, {"stage": "done", "section": "", "i": 1, "n": 1})
         except Exception as e:  # noqa: BLE001 — 덱 하나가 실패해도 일꾼은 계속

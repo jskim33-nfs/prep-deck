@@ -225,3 +225,21 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
   .ev { background: none; border: 1px solid #999; }
   .doc h2 { break-after: avoid; }
 }
+
+/* 실시간(외부) 구획 — 내부 본문과 다른 바탕·점선 테두리로 갈라 놓는다 */
+.live { font-family: var(--ui); border: 1px dashed var(--line); background: #f6f8fb; padding: 12px 14px; margin: 4px 0; }
+.live .live-note { font-size: 12.5px; color: var(--muted); margin: 0 0 8px; }
+.live .sent-words { font-size: 13px; margin: 0 0 8px; }
+.live .sent-words .k { font-weight: 700; margin-right: 6px; }
+.live .sent-words q { quotes: "‘" "’"; font-weight: 700; }
+.live .src { color: var(--muted); font-size: 12.5px; }
+.live .ext-items { list-style: none; margin: 0; padding: 0; }
+.live .ext-items li { padding: 8px 0; border-top: 1px solid var(--line); }
+.live .ext-items a { font-size: 14px; color: var(--ink); }
+.live .ext-items a b { font-weight: 700; }
+.live .desc { font-size: 13px; color: var(--ink); margin: 3px 0 0; }
+.live .ext-meta { font-size: 12px; color: var(--muted); margin: 3px 0 0; }
+.live .tier { font-weight: 700; border: 1px solid currentColor; border-radius: var(--r-sm); padding: 0 5px; }
+.live .tier.R4 { color: #8a5a00; }
+.live .tier.R3 { color: var(--action); }
+.live .none { margin: 8px 0 0; }

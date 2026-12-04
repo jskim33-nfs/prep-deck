@@ -1,12 +1,14 @@
-"""덱 작업(Job): intake → plan → research → checkpoint → compose → verify → done.
+"""덱 작업(Job): intake → plan → research → external → checkpoint → compose → verify → done.
 
 - 단계가 끝날 때마다(조사는 섹션마다) `save(job)`을 불러 암호화 저장 → 서버를 재시작해도
   `job.stage`부터 이어서 한다(ARCHITECTURE 4절). 저장 자체는 `prep.deckstore`.
 - 점검(checkpoint)은 질문 카드를 만들고 기본값을 바로 적용한다 → 답을 기다리지 않고 끝까지 간다.
-  답이 오면 `apply_answers`가 다시 시작할 단계(research 또는 compose)를 정하고 영향받은 섹션만 다시.
-- 외부 자료는 다음 작업.
+  답이 오면 `apply_answers`가 다시 시작할 단계(research·external·compose)를
+  정하고 영향받은 섹션만 다시.
+- external: 실시간(외부) 구획 — 공개 칸으로 만든 검색어만 허용 목록 출처로 (agent/external.py).
+  외부 결과는 문장이 되지 않아 작성·점검·요약(LLM)에 들어가지 않는다.
 - "확인 필요"에 모으는 것: 검증 실패 · 등급 확인(ask) · 자료 없는 섹션 · 칸이 비어 막힌 섹션 ·
-  샅샅 서버 오류 · 필수 칸 빈 것.
+  샅샅 서버 오류 · 필수 칸 빈 것 · 외부 자료 오류.
 - 진행 콜백(stage, section, i, n)은 화면 진행 표시(SSE)용. 숫자·key만 넘긴다.
 """
 
@@ -20,17 +22,20 @@ from dataclasses import dataclass
 from prep.agent.checkpoint import run_checkpoint, trust_questions
 from prep.agent.compose import compose_section, pick_summary
 from prep.agent.deck import NO_DATA_TEXT, CheckItem, Deck, deck_from_dict, deck_to_dict
+from prep.agent.external import OnQuery, no_audit, run_external
 from prep.agent.intake import extract_slots
 from prep.agent.plan import Plan, make_plan, plan_from_dict, plan_to_dict
 from prep.agent.research import EvidenceRegistry, Progress, no_progress, research_section
 from prep.agent.verify import verify_deck
 from prep.client.satsat import SatsatPool
 from prep.models import JsonModel
+from prep.sources import CATALOG
+from prep.sources.live import ExternalSources
 from prep.templates import Template
 
 log = logging.getLogger(__name__)
 
-STAGES = ("intake", "plan", "research", "checkpoint", "compose", "verify", "done")
+STAGES = ("intake", "plan", "research", "external", "checkpoint", "compose", "verify", "done")
 Save = Callable[["Job"], None]
 
 _ERROR_TEXT = {
@@ -84,8 +89,11 @@ def run_job(
     user: str,
     progress: Progress = no_progress,
     save: Save = _no_save,
+    sources: ExternalSources | None = None,
+    on_query: OnQuery = no_audit,
 ) -> Deck:
-    """남은 단계를 끝까지 실행한다. 단계마다(조사는 섹션마다) save."""
+    """남은 단계를 끝까지 실행한다. 단계마다(조사는 섹션마다) save.
+    sources가 없으면 외부 연결 없음. on_query(출처, 낱말)는 외부 검색 직전 (감사 로그)."""
     deck = job.deck
     if deck.template != t.name:
         raise ValueError("덱과 틀이 맞지 않습니다.")
@@ -101,6 +109,9 @@ def run_job(
             job.plan = make_plan(t, deck.overview, deck.slots, model)
         elif stage == "research":
             _research(job, pool, user, progress, save)
+        elif stage == "external":
+            progress("external", "", 0, 1)
+            run_external(t, deck, sources, on_query=on_query)
         elif stage == "checkpoint":
             progress("checkpoint", "", 0, 1)
             run_checkpoint(t, deck, job.plan, model)
@@ -162,9 +173,11 @@ def build_deck(
     pool: SatsatPool,
     user: str,
     progress: Progress = no_progress,
+    sources: ExternalSources | None = None,
 ) -> Deck:
     """저장 없이 한 번에 (시험·평가용)."""
-    return run_job(new_job(t, overview), t, model=model, pool=pool, user=user, progress=progress)
+    return run_job(new_job(t, overview), t, model=model, pool=pool, user=user, progress=progress,
+                   sources=sources)  # fmt: skip
 
 
 def _collect_checks(t: Template, deck: Deck) -> None:
@@ -181,6 +194,12 @@ def _collect_checks(t: Template, deck: Deck) -> None:
             continue
         why = "개요에 없음 — 기본값(칸 없이) 진행"
         deck.check.append(CheckItem("정보 부족", "", t.slot(key).label, why))
+    _EXT_ERR = {"unavailable": "연결할 수 없음", "http": "요청이 거부됨(키·한도 확인)",
+                "blocked": "허용 목록 밖", "too_large": "응답이 너무 큼"}  # fmt: skip
+    for eq in deck.external_queries:
+        if eq.status == "error":
+            why = f"{CATALOG[eq.source].label}: {_EXT_ERR.get(eq.error, eq.error)}"
+            deck.check.append(CheckItem("외부 자료 오류", "live", "실시간 상황(외부)", why))
     for s in deck.sections:
         for server, kind in s.errors.items():
             why = f"{server}: {_ERROR_TEXT.get(kind, kind)}"

@@ -159,7 +159,15 @@ def test_full_deck_with_tiers_checks_and_sources() -> None:
     # 모든 문장에 근거
     assert all(x.evidence_ids for x in deck.all_sentences)
     assert ("research", "hypotheses") in progress and progress[-1][0] == "done"
-    assert set(deck.timings) == {"intake", "plan", "research", "checkpoint", "compose", "verify"}
+    assert set(deck.timings) == {
+        "intake",
+        "plan",
+        "research",
+        "external",
+        "checkpoint",
+        "compose",
+        "verify",
+    }
 
 
 def test_only_loopback_satsat_calls_and_logs_clean(caplog: pytest.LogCaptureFixture) -> None:

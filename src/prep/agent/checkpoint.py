@@ -25,6 +25,7 @@ from prep.agent.deck import Claim, Deck, DeckSection, Option, Question
 from prep.agent.intake import scrub_public
 from prep.agent.plan import Plan, make_plan
 from prep.models import JsonModel, ModelError
+from prep.sources import CATALOG
 from prep.templates import Template
 
 log = logging.getLogger(__name__)
@@ -314,7 +315,7 @@ def _same_split(a: Question, b: Question) -> bool:
             and [o.label for o in a.options] == [o.label for o in b.options])  # fmt: skip
 
 
-def _add(deck: Deck, qs: list[Question]) -> None:
+def add_questions(deck: Deck, qs: list[Question]) -> None:
     n = max((int(q.id[1:]) for q in deck.questions), default=0)
     for q in qs:
         n += 1
@@ -337,7 +338,7 @@ def run_checkpoint(t: Template, deck: Deck, plan: Plan | None, model: JsonModel 
         if model is not None:
             new += _section_splits(t, deck, sec, model)
         sec.checked = True
-    _add(deck, new)
+    add_questions(deck, new)
     for sec in deck.sections:
         sec.excluded = _excluded_by(deck, sec.key)
     assign_status(t, deck)
@@ -363,7 +364,7 @@ def trust_questions(t: Template, deck: Deck, held: dict[str, int]) -> int:
         for tier, n in sorted(held.items())
         if n and tier not in have and tier not in deck.tier_answers
     ]
-    _add(deck, new)
+    add_questions(deck, new)
     assign_status(t, deck)
     return len(new)
 
@@ -406,14 +407,25 @@ def apply_answers(
             continue
         changed = raw != q.answer
         q.answer, q.status = raw, status
+        if q.kind == "외부":  # 외부 검색어 보내기 허락 — 허락이 곧 그 등급 포함
+            tier = CATALOG[q.item].tier
+            deck.tier_answers[tier] = "include" if raw == "send" else "exclude"
+            for eq in deck.external_queries:
+                if eq.source == q.item and eq.status != "sent":
+                    eq.status = "declined" if status == "answered" and raw != "send" else "pending"
+            if changed and raw == "send":
+                restart.append("external")
+            continue
         if q.kind == "신뢰" and changed:
             deck.tier_answers[q.item] = raw
+        if q.affects == ["live"]:
+            continue  # 실시간 구획은 화면이 정책대로 고른다 → 다시 만들 것 없음
         if changed or moved:
             restart.append("compose")
     _sync_linked(deck)
     for sec in deck.sections:
         sec.excluded = _excluded_by(deck, sec.key)
-    order = ["research", "compose"]
+    order = ["research", "external", "compose"]
     stage = min(restart, key=order.index) if restart else None
     log.info("답 %d개 반영 → %s", len(answers), stage or "다시 만들 것 없음")
     return stage, plan
