@@ -58,4 +58,9 @@
 
 ## 4. 실행
 
-- `eval/run_scenarios.py --scenarios eval/scenarios.jsonl` (작성 예정) — 질문 카드는 시나리오에 적힌 답(없으면 기본값)으로 자동 응답
+- `.venv\Scripts\python eval\run_scenarios.py [--only d01,f01] [--live] [--change "변경 내용"]` — 실제 샅샅(.env 토큰)·모델을 부른다. 토큰이 없으면 시작하지 않는다.
+  - 덱마다 기본값 덱 → 시나리오 `answers`로 질문 카드 자동 응답(선택지 이름과 맞춤, 못 맞추면 기본값 유지·`답 못맞춤`으로 표시) → 영향받은 부분만 다시
+  - 갈림 재현율·불필요 질문은 **처음(기본값) 덱**의 질문으로, 내용 지표는 답한 뒤 덱으로. 시간은 처음 덱(답 대기 제외)
+  - `--live`: 외부 시나리오도. 출처 = 시나리오 `external.sources` ∩ `PREP_EXTERNAL_SOURCES`. 주기 수집은 시작할 때 한 번(버리는 키로 암호화한 임시 폴더, 끝나면 삭제). `runtime_overview` 시나리오는 아직 건너뜀
+  - 화면에 시나리오별 한 줄 + 요약 + **실험표 한 줄**(3절에 붙여 넣기). 결과 파일 `eval/results/*.json`(git 제외)에는 숫자·번호만, 덱 문장 없음(자동 테스트 `tests/test_evaluation.py`)
+  - 채점 규칙은 `src/prep/evaluation.py`: 필수 자료 = 그 섹션 문장의 근거 문서 이름과 대조(띄어쓰기·기호 무시, 포함 관계) · 새 사건 혼동 = 금지 값이 `current` 섹션·요약에 나오면
