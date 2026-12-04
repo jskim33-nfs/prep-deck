@@ -8,7 +8,7 @@
 - 요구사항·완료 기준: @docs/PRD.md
 - 구조·흐름·데이터 모델: @docs/ARCHITECTURE.md
 - 보안 필수 조건: @docs/SECURITY.md
-- 진행 상태: docs/TASKS.md · 평가: docs/EVALUATION.md · 결정 기록: docs/DECISIONS.md
+- 진행 상태: docs/TASKS.md · 평가: docs/EVALUATION.md · 결정 기록: docs/DECISIONS.md · 외부 출처 조사: docs/SOURCES.md
 - 샅샅 저장소: `E:\SATSAT` (API 계약은 ARCHITECTURE 5절. 샅샅 쪽 변경은 샅샅 저장소에서 따로 커밋)
 
 ## 명령어 (Windows, 저장소 루트에서 `.venv` 사용)
