@@ -26,7 +26,8 @@
 - 기능: 기상특보목록·통보문, 기상정보목록·문, 기상속보, 예비특보, 특보코드, **특보현황(최근 7일)**
   - 통보문 응답: `tmFc`·`tmSeq`·`t1`(제목)·`t2`(해당구역)·`t3`(발효시각)·`t4`(내용)·`t6`(발효현황)·`t7`(예비특보)
   - 특보코드 응답: `areaName`·`warnVar`(1 강풍·2 호우·3 한파·4 건조·5 폭풍해일·6 풍랑·7 태풍·8 대설·9 황사·12 폭염)·`warnStress`(0 주의보·1 경보)·`command`(발표·해제·연장…)·`startTime`·`endTime`
-- 확인할 것 [미확인]: 기능별 영문 이름, 개발/운영 일일 트래픽 한도
+- 호출 확인(2026-12-04): `getPwnStatus`(특보현황)·`getWthrWrnList`(특보목록, `stnId=108`) → `resultCode 00`, JSON 응답
+- 확인할 것 [미확인]: 개발/운영 일일 트래픽 한도
 - 대안: 기상청 API허브 `https://apihub.kma.go.kr/api/typ01/url/wrn_now_data.php` 등(키 `authKey`, 별도 가입·연락처 인증 필수). 1차는 공공데이터포털 쪽 하나로.
 
 ### 2.2 긴급재난문자 — 행정안전부_긴급재난문자 [확인 일부]
@@ -45,6 +46,7 @@
   | 데이터 | 호출 | 변수 | 라이선스 |
   |---|---|---|---|
   | 문화체육관광부_정책브리핑_정책뉴스 (15095335) | `https://apis.data.go.kr/1371000/policyNewsService2` (XML) | `serviceKey`·`startDate`·`endDate` | 1유형 |
+  - 정책뉴스: 기능(경로) 이름이 상세 페이지에 없음. `policyNewsList` 등 추정 이름은 모두 `12 NO_OPENAPI_SERVICE_ERROR`(2026-12-04) → 활용신청 상세의 요청 주소로 확인
   | 과학기술정보통신부_보도자료 (15074632) | `https://apis.data.go.kr/1721000/msitpressreleaseinfo` | `serviceKey`·`pageNo`·`numOfRows` (날짜 조건 없음) | 제한 없음 |
   | 재정경제부_보도자료 (15162042) | `https://apis.data.go.kr/1053000/brief` | `serviceKey`·`start_date`·`end_date` | 1유형 |
 - 재난 회의에 필요한 것은 **행정안전부·소방청·산림청·기상청 등 재난 부처 보도자료**인데, 이들 부처의 보도자료 API 제공 여부는 [미확인]. 정책뉴스 API는 "정책뉴스"(기사)이지 보도자료 원문이 아님
@@ -56,6 +58,7 @@
 - 이관 [확인]: 검색 API는 developers.naver.com → **네이버 클라우드 NAVER API HUB**로 옮겨짐. 개발자센터 키는 HUB에서 못 씀. [2차] 개발자센터 신규 신청은 2026-07-30(31)에 중단, 기존 이용자 유예 2027-06-30 → **새로 쓰려면 HUB뿐**
 - 키 [확인]: 네이버 클라우드 플랫폼 계정 → 콘솔 NAVER API HUB → 이용 신청·약관 동의 → Application 등록 → Client ID/Secret
 - 호출 [확인]: `GET https://naverapihub.apigw.ntruss.com/search/v1/news` · 머리글 `X-NCP-APIGW-API-KEY-ID`·`X-NCP-APIGW-API-KEY` · 변수 `query`·`display`(1~100)·`start`(1~1000)·`sort`(sim|date)
+  - 호출 확인(2026-12-04): HTTP 200, `total`·`items` 정상
   - 응답: `items[]`의 `title`·`originallink`·`link`·`description`·`pubDate` (`title`·`description`에 `<b>` 강조 태그)
 - 한도·요금 [확인, 문서끼리 엇갈림]: 뉴스 문서는 "하루 25,000회", 개요 FAQ는 "검색 카테고리 통합 월 최대 775,000건"; 키당 50 RPS. **현재 한시적 무료, 유료 전환 시 사전 공지(종량제)**
 - 약관 — 일반조건 (2026-06-25판 원문 [확인], https://xv-ncloud.pstatic.net/images/provision/ 의 API HUB 약관 PDF)
