@@ -152,6 +152,8 @@ class DeckSection:
     blocked_by: list[str] = field(default_factory=list)
     checked: bool = False  # 점검 단계가 이 섹션의 갈림을 봤는가 (다시 조사하면 False)
     excluded: list[str] = field(default_factory=list)  # 질문 답(기본값 포함)으로 뺀 후보 C…
+    retried: int = 0  # 못 찾아 질문을 바꿔 다시 물은 수 (PRD 4.2 P1)
+    retry_found: int = 0  # 그중 근거를 찾은 수
 
 
 @dataclass

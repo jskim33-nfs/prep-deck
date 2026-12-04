@@ -26,7 +26,8 @@
 - [x] 덱 틀 로더 + `templates/fire-briefing.yaml` · `disaster-meeting.yaml` · `_example.yaml` (2026-12-04, P-10): `prep.templates` — 칸(public·ask_if_split)·섹션(internal/live)·등급 정책·외부 출처 검사, 외부 출처 목록 `prep.sources.CATALOG`, 테스트 30개
 - [x] 샅샅 클라이언트 (2026-12-04, P-11): `prep.client.satsat` — 검색·답변·근거 쪽 글, 서비스 토큰+요청자 머리글, 재시도(연결·429·502~504만), 서버별 결과/오류 분리(`SatsatPool.*_all`), 로그엔 서버·종류·상태만. 테스트 28개(루프백 실제 HTTP 포함)
   - [ ] 실제 샅샅과 연결 확인 — 서비스 토큰 발급 후(사용자, 화재·행정 서버마다 `token issue prep`)
-- [ ] 흐름: intake(칸 추출) → plan(하위 질문) → research → compose → verify
+- [x] 흐름: intake(칸 추출) → plan(하위 질문) → research → compose → verify
+  - [x] [P1] 못 찾은 하위 질문 바꿔 한 번 더 (2026-12-04, P-21): 근거 0건(서버 오류 아님)이면 gemma4가 용어 바꾸기·범위 넓히기, 원래 질문의 답으로 기록, 모델 없으면 안 함. 테스트 `tests/test_retry.py`
   - [x] 모델 어댑터·intake·plan (2026-12-04, P-12): `prep.models.OllamaJson`(루프백만, 샅샅과 같은 옵션) · `prep.agent.intake`(개요에 없는 값·지명 일부 버림, 공개 칸 개인정보 거름, 지역 시군구까지) · `prep.agent.plan`(틀 질문 채움 + 모델 보강 섹션당 3개까지, 칸이 비어 막힌 섹션은 `blocked_by`). 테스트 29개. 실제 gemma4로 시나리오 20개 확인: 한 건당 약 1.5초, 심어 둔 '누리도' 이름 함정 통과
   - [x] research → compose → verify (2026-12-04, P-13): `prep.agent.research`(답변 API, 덱 전체 근거 번호, 서버별 오류 분리) · `compose`(후보 번호로만 고르고 다듬기, 칸 값으로 다른 대상 거름, 요약은 번호 고르기) · `verify`(숫자·따옴표 이름·낱말 비율·원인 단정 문구, AI 판독 쪽 → R2, 등급 정책) · `pipeline.build_deck`(진행 콜백, 확인 필요 모음). 테스트 23개(가짜 샅샅 HTTP). 가짜 샅샅+실제 gemma4로 덱 한 벌 약 4초(샅샅 답변 시간 제외)
   - [ ] 실제 샅샅으로 덱 생성·시간 측정 — 토큰 발급 후

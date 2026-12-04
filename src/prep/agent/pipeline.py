@@ -24,8 +24,14 @@ from prep.agent.compose import compose_section, pick_summary
 from prep.agent.deck import NO_DATA_TEXT, CheckItem, Deck, deck_from_dict, deck_to_dict
 from prep.agent.external import OnQuery, no_audit, run_external
 from prep.agent.intake import extract_slots
-from prep.agent.plan import Plan, make_plan, plan_from_dict, plan_to_dict
-from prep.agent.research import EvidenceRegistry, Progress, no_progress, research_section
+from prep.agent.plan import Plan, make_plan, make_rephraser, plan_from_dict, plan_to_dict
+from prep.agent.research import (
+    EvidenceRegistry,
+    Progress,
+    Rephrase,
+    no_progress,
+    research_section,
+)
 from prep.agent.verify import verify_deck
 from prep.client.satsat import SatsatPool
 from prep.models import JsonModel
@@ -108,7 +114,7 @@ def run_job(
             progress("plan", "", 0, 1)
             job.plan = make_plan(t, deck.overview, deck.slots, model)
         elif stage == "research":
-            _research(job, pool, user, progress, save)
+            _research(job, pool, user, progress, save, make_rephraser(t, deck.slots, model))
         elif stage == "external":
             progress("external", "", 0, 1)
             run_external(t, deck, sources, on_query=on_query)
@@ -134,7 +140,10 @@ def run_job(
     return deck
 
 
-def _research(job: Job, pool: SatsatPool, user: str, progress: Progress, save: Save) -> None:
+def _research(
+    job: Job, pool: SatsatPool, user: str, progress: Progress, save: Save,
+    rephrase: Rephrase | None = None,
+) -> None:  # fmt: skip
     deck, plan = job.deck, job.plan
     if plan is None:
         raise ValueError("계획 없이 조사할 수 없습니다.")
@@ -144,7 +153,7 @@ def _research(job: Job, pool: SatsatPool, user: str, progress: Progress, save: S
     for sp in plan.sections:
         if sp.key not in have:  # 이미 조사한 섹션은 건너뜀 (재시작)
             sec = research_section(sp, pool, reg, user=user, progress=progress, done=done,
-                                   total=total)  # fmt: skip
+                                   total=total, rephrase=rephrase)  # fmt: skip
             deck.sections.append(sec)
             save(job)
         done += len(sp.queries)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import re
 import string
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
@@ -174,6 +175,57 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
     plan = Plan(sections, model_ok)
     log.info("plan 섹션 %d, 하위 질문 %d", len(sections), plan.query_count)
     return plan
+
+
+# ───────── 못 찾은 질문 바꿔 묻기 (PRD 4.2 P1) ─────────
+
+_REPHRASE_SYSTEM = "\n".join(
+    [
+        "내부 자료 검색 엔진에 물은 질문이 근거를 하나도 찾지 못했다.",
+        "같은 것을 찾는 다른 질문 하나를 만든다.",
+        "방법: 용어를 자료에서 쓸 법한 말로 바꾸거나(예: 상황보고 ↔ 피해 현황 보고), "
+        "범위를 넓힌다(세부 조건·지역 일부를 뺀다).",
+        "규칙:",
+        "- 원래 질문과 사건 정보에 없는 사실(원인·수치·이름·날짜)을 넣지 않는다.",
+        "- 원인을 단정하지 않는다.",
+        "- 짧게, 한 가지만. 원래 질문과 같으면 안 된다. 바꿀 방법이 없으면 빈 글.",
+    ]
+)
+_REPHRASE_SCHEMA = {
+    "type": "object",
+    "properties": {"query": {"type": "string"}},
+    "required": ["query"],
+}
+
+
+def make_rephraser(
+    t: Template, slots: dict[str, str], model: JsonModel | None
+) -> Callable[[str, str], str | None] | None:
+    """조사 단계가 못 찾은 하위 질문을 바꿔 묻는 함수. 모델이 없으면 None(기계적으로 자르면
+    엉뚱한 질문이 되므로 다시 묻지 않는다). 바꾼 질문도 샅샅 감사 로그에 남으니 개인정보 거름."""
+    if model is None:
+        return None
+    topic = ", ".join(f"{t.slot(k).label}={v}" for k, v in slots.items() if v) or "없음"
+
+    def rephrase(section_title: str, query: str) -> str | None:
+        user = (
+            f"회의 종류: {t.title}\n섹션: {section_title}\n사건 정보: {topic}\n원래 질문: {query}"
+        )
+        try:
+            out = model.generate_json(_REPHRASE_SYSTEM, user, _REPHRASE_SCHEMA)
+        except ModelError:
+            log.info("rephrase 모델 실패 → 다시 묻지 않음")
+            return None
+        q = out.get("query")
+        if not isinstance(q, str):
+            return None
+        q = scrub_public(" ".join(q.split()))
+        k = _key(q)
+        if not MIN_QUERY_CHARS <= len(k) <= MAX_QUERY_CHARS or k == _key(query):
+            return None
+        return q
+
+    return rephrase
 
 
 def plan_to_dict(p: Plan) -> dict:
