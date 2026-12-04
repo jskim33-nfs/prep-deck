@@ -24,7 +24,8 @@
 ## 1단계 — 덱 한 벌 나오기 (질문 없이)
 
 - [x] 덱 틀 로더 + `templates/fire-briefing.yaml` · `disaster-meeting.yaml` · `_example.yaml` (2026-12-04, P-10): `prep.templates` — 칸(public·ask_if_split)·섹션(internal/live)·등급 정책·외부 출처 검사, 외부 출처 목록 `prep.sources.CATALOG`, 테스트 30개
-- [ ] 샅샅 클라이언트 (여러 서버, 토큰, 재시도, 오류 시 섹션만 실패)
+- [x] 샅샅 클라이언트 (2026-12-04, P-11): `prep.client.satsat` — 검색·답변·근거 쪽 글, 서비스 토큰+요청자 머리글, 재시도(연결·429·502~504만), 서버별 결과/오류 분리(`SatsatPool.*_all`), 로그엔 서버·종류·상태만. 테스트 28개(루프백 실제 HTTP 포함)
+  - [ ] 실제 샅샅과 연결 확인 — 서비스 토큰 발급 후(사용자, 화재·행정 서버마다 `token issue prep`)
 - [ ] 흐름: intake(칸 추출) → plan(하위 질문) → research → compose → verify
 - [ ] 암호화 저장: 덱·단계 상태 (재시작 후 이어서)
 - [ ] 웹: 로그인, 개요 입력, 진행 표시(SSE), 덱 보기(근거 번호 → 샅샅 원본)
