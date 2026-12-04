@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -45,10 +46,12 @@ from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
+from prep.sources.local import LocalExternal
 from prep.store import open_store
 from prep.templates import Template, load_templates
 from prep.web.runner import DeckRunner
 
+log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE = "prep_session"
 CSRF_HEADER = "x-prep"
@@ -57,6 +60,7 @@ RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30}
 MAX_OVERVIEW = 1000
 SSE_WAIT = 15.0
 PURGE_EVERY = 6 * 3600
+COLLECT_EVERY = 30 * 60  # 주기 수집형 외부 자료 (ARCHITECTURE 10절)
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -133,7 +137,9 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
     """실시간(외부) 구획: 받은 그대로 + 출처·게시·수집 시각·등급. 정책상 뺀 등급은 건수만."""
     if t is None or not t.has_live:
         return {}
-    shown = visible_external(t, deck)
+    # 공식 자료(R3)를 언론(R4)보다 먼저, 같은 등급은 최신 게시 먼저
+    shown = sorted(visible_external(t, deck), key=lambda x: x.published_at, reverse=True)
+    shown.sort(key=lambda x: x.tier)
     return {
         "sources": [{"name": n, "label": CATALOG[n].label, "connected": n in connected}
                     for n in t.external_sources],
@@ -142,7 +148,8 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
                     for q in deck.external_queries],
         "items": [{"id": x.id, "source": CATALOG[x.source].label, "tier": x.tier,
                    "title": x.title, "url": x.url, "description": x.description,
-                   "published_at": x.published_at, "fetched_at": x.fetched_at}
+                   "published_at": x.published_at, "fetched_at": x.fetched_at,
+                   "meta": x.meta}
                   for x in shown],
         "hidden": len(deck.external) - len(shown),
     }  # fmt: skip
@@ -269,6 +276,19 @@ def create_app(ctx: PrepContext) -> FastAPI:
                     ctx.store.purge_expired()
 
             threading.Thread(target=purge_loop, name="prep-purge", daemon=True).start()
+            src = ctx.runner.sources
+            if src is not None and src.local is not None and src.collect_sources():
+
+                def collect_loop() -> None:
+                    while True:
+                        try:
+                            src.collect_all()
+                            src.local.purge_expired()
+                        except Exception as e:  # noqa: BLE001 — 수집 실패로 서버가 멈추지 않게
+                            log.warning("수집 실패 (%s)", type(e).__name__)
+                        time.sleep(COLLECT_EVERY)
+
+                threading.Thread(target=collect_loop, name="prep-collect", daemon=True).start()
         yield
         ctx.runner.stop()
 
@@ -404,7 +424,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         t = ctx.templates.get(job.deck.template)
         info = {"id": deck_id} | meta
         src = ctx.runner.sources
-        connected = src.query_sources(t) if src and t else []
+        connected = src.connected(t) if src and t else []
         return deck_view(job.deck, t, info, connected)
 
     @app.post("/api/decks/{deck_id}/answers")
@@ -494,7 +514,8 @@ def build_context(settings: Settings, storage: Storage | None = None) -> PrepCon
         with lock:
             auth.audit(conn, user, action, target, "server")
 
-    sources = ExternalSources(settings.external_sources, settings.external_keys)
+    local = LocalExternal(storage, retention_days=settings.retention_days)
+    sources = ExternalSources(settings.external_sources, settings.external_keys, local=local)
     runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool,
                         sources=sources, audit=audit)  # fmt: skip
     return PrepContext(settings, conn, store, templates, runner, lock=lock)

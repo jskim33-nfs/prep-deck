@@ -84,11 +84,31 @@ def run_external(
         cur.status, cur.count, cur.error = "sent", len(items), ""
         cur.sent_at = datetime.now(UTC).isoformat(timespec="seconds")
         log.info("external %s 결과 %d건", src, len(items))
+    _collected(t, deck, sources)
     if t.external_query == "auto":
         new += _tier_questions(t, deck)
     if new:
         add_questions(deck, new)
         assign_status(t, deck)
+
+
+def _collected(t: Template, deck: Deck, sources: ExternalSources) -> None:
+    """주기 수집형: 받아 둔 목록에서 공개 칸으로 고른다 — 외부 요청 없음."""
+    for src in sources.collect_sources(t):
+        got = sources.match(src, deck.slots, start_no=_next_no(deck))
+        cur = next((q for q in deck.external_queries if q.source == src), None)
+        if got is None:
+            continue
+        words, items, last = got
+        if cur is not None and cur.text == words:
+            continue  # 다시 만들 때 같은 낱말이면 그대로 (덱 재현성)
+        deck.external = [x for x in deck.external if x.source != src] + items
+        if cur is not None:
+            deck.external_queries.remove(cur)
+        deck.external_queries.append(
+            ExternalQuery(src, words, "local", sent_at=last, count=len(items))
+        )
+        log.info("external %s 받아 둔 목록에서 %d건", src, len(items))
 
 
 def _consent(src: str, text: str) -> Question:

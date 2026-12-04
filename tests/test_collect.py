@@ -1,0 +1,167 @@
+"""주기 수집형 외부 자료(기상특보·정책뉴스): 정해진 목록만 받고, 덱은 받아 둔 것에서만 고른다.
+
+모든 응답은 합성(가짜 transport). 실제 외부 연결 없음.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.parse
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from satsat.security.keys import InMemoryKeyProvider
+from satsat.store.storage import Storage
+
+from prep.agent.external import visible_external
+from prep.agent.pipeline import new_job, run_job
+from prep.config import ExternalKeys
+from prep.sources.collect import match_words, region_terms
+from prep.sources.live import ExternalSources
+from prep.sources.local import LocalExternal
+from test_deck_flow import FIRE, OV, FakeSatsat, RuleModel, pool
+from test_external import DIS, DisModel
+
+NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)  # KST 21:00
+KEYS = ExternalKeys(data_go_kr="dgk-x")
+MARK = "수집표식QX"
+
+KMA = {"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL_SERVICE"}, "body": {
+    "items": {"item": [
+        {"stnId": "108", "t1": "태풍경보 발표", "t2": f"(1) 태풍경보 : 누리도(바다솔, 한빛) {MARK}",
+         "t3": "(1) 태풍경보 : 2026년 12월 04일 20시 00분", "t6": "o 없 음", "t7": "",
+         "tmFc": 202612042000, "tmSeq": 30},
+        {"stnId": "108", "t1": "대설주의보 발표", "t2": "(1) 대설주의보 : 누리도(바다솔)",
+         "t3": "", "t6": "", "tmFc": 202612041900, "tmSeq": 29},  # 종류가 다름
+        {"stnId": "108", "t1": "강풍주의보 발표", "t2": "(1) 강풍주의보 : 다른도(먼곳)",
+         "t3": "", "t6": "", "tmFc": 202612041800, "tmSeq": 28},  # 지역이 다름
+        {"stnId": "108", "t1": "호우주의보 발표", "t2": "(1) 호우주의보 : 누리도(바다솔)",
+         "t3": "", "t6": "", "tmFc": 202611281800, "tmSeq": 1},  # 사흘보다 오래됨
+        {"stnId": "108", "t1": "풍랑주의보 해제", "t2": "(1) 풍랑주의보 해제 : 먼바다",
+         "t3": "", "t6": "o 대설주의보 : 누리도(바다솔)",
+         "t7": "(1) 강풍 예비특보\r\no 12월 05일 : 다른도(먼곳)\r\n"
+               "(2) 대설 예비특보\r\no 누리도(바다솔)",
+         "tmFc": 202612041700, "tmSeq": 27},  # 태풍 계열 종류와 지역이 같은 단위에 없음 → 안 고름
+    ]}}}}  # fmt: skip
+
+POLICY = f"""<?xml version="1.0" encoding="UTF-8"?><response><header><resultCode>0</resultCode>
+<resultMsg>NORMAL_SERVICE</resultMsg></header><body>
+<NewsItem><NewsItemId>1</NewsItemId><ApproveDate>12/04/2026 19:00:00</ApproveDate>
+<Title><![CDATA[태풍 대비 행동요령 안내]]></Title>
+<SubTitle1><![CDATA[외출 자제<br>{MARK}]]></SubTitle1>
+<MinisterCode>행정안전부</MinisterCode>
+<OriginalUrl><![CDATA[https://www.korea.kr/news/policyNewsView.do?newsId=1]]></OriginalUrl>
+<KoglType><![CDATA[1]]></KoglType></NewsItem>
+<NewsItem><NewsItemId>2</NewsItemId><ApproveDate>12/04/2026 18:00:00</ApproveDate>
+<Title><![CDATA[태풍 피해 복구 지원]]></Title><SubTitle1><![CDATA[4유형 부제]]></SubTitle1>
+<MinisterCode>행정안전부</MinisterCode>
+<OriginalUrl><![CDATA[https://www.korea.kr/news/policyNewsView.do?newsId=2]]></OriginalUrl>
+<KoglType><![CDATA[4]]></KoglType></NewsItem>
+<NewsItem><NewsItemId>3</NewsItemId><ApproveDate>12/04/2026 17:00:00</ApproveDate>
+<Title><![CDATA[경제 성장률 전망]]></Title><OriginalUrl><![CDATA[https://www.korea.kr/x]]></OriginalUrl>
+<KoglType><![CDATA[1]]></KoglType></NewsItem>
+<NewsItem><NewsItemId>4</NewsItemId><ApproveDate>12/04/2026 17:00:00</ApproveDate>
+<Title><![CDATA[태풍 링크 이상]]></Title><OriginalUrl><![CDATA[javascript:x]]></OriginalUrl>
+</NewsItem></body></response>"""
+
+
+class FakeGov:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self, url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
+        self.calls.append(url)
+        if "WthrWrnInfoService" in url:
+            return 200, json.dumps(KMA, ensure_ascii=False).encode()
+        return 200, POLICY.encode()
+
+
+def _setup(tmp_path: Path) -> tuple[ExternalSources, LocalExternal, FakeGov]:
+    st = Storage(tmp_path / "d", InMemoryKeyProvider(), require_encrypted_workdir=False)
+    clock = {"now": NOW}
+    local = LocalExternal(st, retention_days=30, now=lambda: clock["now"])
+    local.clock = clock  # type: ignore[attr-defined]
+    web = FakeGov()
+    src = ExternalSources(("kma_warning", "policy_news"), KEYS, local=local, transport=web,
+                          now=lambda: clock["now"])  # fmt: skip
+    return src, local, web
+
+
+SLOTS = {"disaster_name": "", "disaster_kind": "태풍", "region": "누리도 바다솔시", "stage": ""}
+OV_D = "태풍이 누리도 바다솔시 쪽으로 북상, 내일 회의"
+
+
+def test_collect_requests_carry_only_dates_and_key(tmp_path: Path) -> None:
+    src, local, web = _setup(tmp_path)
+    assert src.collect_all() == {"kma_warning": 5, "policy_news": 3}
+    for url in web.calls:
+        params = set(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query))
+        assert params <= {"serviceKey", "pageNo", "numOfRows", "dataType", "stnId", "fromTmFc",
+                          "toTmFc", "startDate", "endDate"}  # fmt: skip
+    assert src.collect_all() == {"kma_warning": 0, "policy_news": 0}  # 같은 자료는 한 번만
+    assert local.last_run("kma_warning")[1] == "ok"
+    local.close()
+
+
+def test_deck_picks_from_local_without_any_request(tmp_path: Path) -> None:
+    src, local, web = _setup(tmp_path)
+    src.collect_all()
+    before = len(web.calls)
+    model = DisModel(SLOTS)
+    job = new_job(DIS, OV_D)
+    run_job(job, DIS, model=model, pool=pool(FakeSatsat()), user="kim", sources=src)
+    assert len(web.calls) == before  # 덱을 만들 때 외부 요청 0건
+    deck = job.deck
+    kma = [x for x in deck.external if x.source == "kma_warning"]
+    assert [x.title for x in kma] == ["[기상특보] 태풍경보 발표"]  # 종류·지역·기간으로 거름
+    assert "o 없 음" not in kma[0].description and MARK in kma[0].description
+    pol = [x for x in deck.external if x.source == "policy_news"]
+    assert [x.title for x in pol] == ["태풍 대비 행동요령 안내", "태풍 피해 복구 지원"]
+    assert pol[0].description == f"외출 자제 / {MARK}" and pol[1].description == ""  # 4유형
+    assert pol[0].meta == "행정안전부" and all(x.tier == "R3" for x in deck.external)
+    # R3 정책 include → 질문 없이 보임, 고른 낱말 기록(밖으로 보낸 것 아님)
+    assert len(visible_external(DIS, deck)) == 3
+    qs = {q.source: q for q in deck.external_queries}
+    assert qs["kma_warning"].status == "local" and qs[
+        "kma_warning"
+    ].text == "바다솔시 · " + "·".join(("태풍", "강풍", "호우", "풍랑", "폭풍해일"))
+    assert not any(MARK in s for s in model.inputs)  # LLM에 들어가지 않음
+    # 화재 틀은 주기 수집 출처를 쓰지 않음
+    job2 = new_job(FIRE, OV)
+    run_job(job2, FIRE, model=RuleModel(), pool=pool(FakeSatsat()), user="kim", sources=src)
+    assert job2.deck.external == []
+    local.close()
+
+
+def test_match_words() -> None:
+    assert region_terms("충청남도 태안군") == ["태안군", "태안"]
+    assert region_terms("누리도 바다솔시 한울동 12-3") == ["바다솔시", "바다솔"]
+    assert match_words("kma_warning", {"disaster_kind": "화학사고", "region": "x시"}) is None
+    # 지역이 없으면 전국 특보가 다 걸리므로 고르지 않음
+    assert match_words("kma_warning", {"disaster_kind": "태풍", "region": ""}) is None
+    assert match_words(
+        "policy_news", {"disaster_kind": "태풍", "disaster_name": "태풍 '도래솔'"}
+    ) == (
+        [],
+        ["태풍", "도래솔"],
+    )
+
+
+def test_local_items_encrypted_and_purged(tmp_path: Path) -> None:
+    src, local, _ = _setup(tmp_path)
+    src.collect_all()
+    local.clock["now"] = NOW + timedelta(days=30, seconds=1)  # type: ignore[attr-defined]
+    assert local.purge_expired() == 8
+    local.close()
+    raw = b"".join(p.read_bytes() for p in (tmp_path / "d").rglob("*") if p.is_file())
+    assert MARK.encode() not in raw
+
+
+def test_not_allowlisted_or_no_key_collects_nothing(tmp_path: Path) -> None:
+    st = Storage(tmp_path / "d", InMemoryKeyProvider(), require_encrypted_workdir=False)
+    local = LocalExternal(st)
+    web = FakeGov()
+    assert ExternalSources((), KEYS, local=local, transport=web).collect_all() == {}
+    no_key = ExternalSources(("kma_warning",), ExternalKeys(), local=local, transport=web)
+    assert no_key.collect_all() == {} and web.calls == []
+    local.close()

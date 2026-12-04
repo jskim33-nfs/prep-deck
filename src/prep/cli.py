@@ -5,6 +5,7 @@
   python -m prep.cli user add <이름> [--admin]       # 계정 (사전 발급)
   python -m prep.cli user list | passwd | disable | enable <이름>
   python -m prep.cli serve                          # 웹 (루프백 127.0.0.1:PREP_PORT)
+  python -m prep.cli collect                        # 주기 수집 한 번 (서버는 30분마다)
 
 출력에는 덱 내용·개요를 찍지 않는다.
 """
@@ -79,6 +80,22 @@ def cmd_serve() -> None:
     uvicorn.run(app, host="127.0.0.1", port=settings.port, proxy_headers=False, access_log=False)
 
 
+def cmd_collect() -> None:
+    from prep.sources.live import ExternalSources
+    from prep.sources.local import LocalExternal
+    from prep.store import open_store
+
+    settings = load_settings()
+    local = LocalExternal(open_store(settings), retention_days=settings.retention_days)
+    src = ExternalSources(settings.external_sources, settings.external_keys, local=local)
+    if not src.collect_sources():
+        sys.exit("수집할 출처가 없습니다 (PREP_EXTERNAL_SOURCES·키 확인).")
+    for name, n in src.collect_all().items():
+        print(f"{name}: {'실패' if n < 0 else f'새 자료 {n}건'}")
+    local.purge_expired()
+    local.close()
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="prep", description="PREP 회의 사전 준비 — 운영 명령")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -96,12 +113,15 @@ def main(argv: list[str] | None = None) -> None:
         usub.add_parser(name).add_argument("name")
     usub.add_parser("list")
     sub.add_parser("serve", help="웹 서버 (루프백)")
+    sub.add_parser("collect", help="주기 수집형 외부 자료 한 번 받기")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "key":
             cmd_key(args)
         elif args.cmd == "serve":
             cmd_serve()
+        elif args.cmd == "collect":
+            cmd_collect()
         else:
             cmd_user(args)
     except (ConfigError, KeyStoreError) as e:

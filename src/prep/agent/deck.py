@@ -90,6 +90,7 @@ class ExternalItem:
     published_at: str = ""  # ISO (출처가 준 게시 시각)
     fetched_at: str = ""  # ISO (받은 시각)
     expires_at: str = ""  # ISO — 출처 약관상 지워야 할 때 (네이버 21일, P-09)
+    meta: str = ""  # 부처 등 짧은 출처 정보
 
 
 @dataclass
@@ -98,7 +99,8 @@ class ExternalQuery:
 
     source: str
     text: str
-    status: Literal["pending", "sent", "declined", "error"] = "pending"
+    # local: 주기 수집형 — 받아 둔 목록에서 이 낱말로 골랐다(밖으로 보내지 않음)
+    status: Literal["pending", "sent", "declined", "error", "local"] = "pending"
     sent_at: str = ""
     count: int = 0
     error: str = ""
