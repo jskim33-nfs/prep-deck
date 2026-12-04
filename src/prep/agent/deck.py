@@ -66,6 +66,7 @@ class Sentence:
     tier: str = "R1"
     marked: bool = False  # 등급 정책 include_marked → 화면에 표시
     verified: bool = False
+    qa: str = ""  # '예상 질문과 답' 섹션: 이 문장이 답하는 예상 질문
 
 
 @dataclass

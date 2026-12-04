@@ -120,6 +120,12 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .doc .item.r2 .t { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
 .tag { font-family: var(--ui); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 5px; margin-left: 4px; white-space: nowrap; vertical-align: 2px; }
 .none { font-family: var(--ui); color: var(--muted); font-size: 14px; margin: 4px 0; }
+/* 예상 질문과 답: 질문은 UI 글꼴로 굵게(묻는 말, 근거 없음), 답은 본문처럼 */
+.doc dl.qa { margin: 0; }
+.doc .qa dt { font-family: var(--ui); font-weight: 700; font-size: 15px; margin: 14px 0 4px; display: flex; gap: 8px; align-items: baseline; }
+.doc .qa dt:first-child { margin-top: 0; }
+.doc .qa .qmark { font-size: 11px; font-weight: 700; color: var(--action); border: 1px solid var(--action); border-radius: var(--r-sm); padding: 0 4px; flex: none; }
+.doc .qa dd { margin: 0 0 0 1.9em; }
 .pending { font-family: var(--ui); color: var(--muted); font-size: 13.5px; border: 1px dashed var(--line); padding: 10px 12px; margin: 4px 0; }
 
 /* 근거 꼬리표: 샅샅의 노란 형광펜 */

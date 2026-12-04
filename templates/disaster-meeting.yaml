@@ -57,3 +57,9 @@ external_query: auto
 external_sources: [kma_warning, safety_sms, policy_news, naver_news]
 news_query: "{disaster_name} {region} {disaster_kind}"   # 공개 칸만 (sources/query.py)
 max_questions: 3
+
+# 예상 질문과 답 (공통 섹션, 실시간 구획 뒤에 붙음). 질문마다 샅샅 답변 → 근거 달린 답
+# 틀은 2개만 — 셋째는 계획 단계가 개요에 맞춰 보강(예: 개요의 지하차도 통제)
+qa:
+  - "{disaster_kind} 때 주민 대피는 어떤 기준으로 결정하나?"
+  - "{region} {disaster_kind} 대응에 과거 어떤 인력·장비가 동원됐나?"

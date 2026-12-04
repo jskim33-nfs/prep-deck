@@ -62,3 +62,9 @@ external_query: confirm          # 감식 전 사건은 아직 공개되지 않�
 external_sources: [naver_news]
 news_query: "{region} {place} {product} 화재"   # 공개 칸만, 보내기 전에 확인 (sources/query.py)
 max_questions: 3
+
+# 예상 질문과 답 (공통 섹션, 실시간 구획 뒤에 붙음). 질문마다 샅샅 답변 → 근거 달린 답
+# 틀은 2개만 — 셋째는 계획 단계가 개요에 맞춰 보강(합쳐 3개까지). 답할 근거가 없으면 '확인 필요'로
+qa:
+  - "{product} 화재는 최근 몇 년간 얼마나 발생했나?"
+  - "합동 감식 때 {product} 잔해는 어떻게 수거·보존하나?"

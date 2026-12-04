@@ -21,3 +21,6 @@ external_query: off              # auto | confirm | off
 external_sources: []             # kma_warning · safety_sms · policy_news · naver_news
 # news_query: "{region} {product}"  # 질의형을 켜면 필요. public 칸만 쓸 수 있음
 max_questions: 3
+# 예상 질문과 답(선택): 회의에서 나올 질문 1~3개. 있으면 실시간 구획 뒤에 공통 섹션으로 붙는다
+# qa:
+#   - "{product} 관련 과거 사례는?"

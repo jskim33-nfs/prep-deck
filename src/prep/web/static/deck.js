@@ -109,6 +109,18 @@ function sentence(x) {
     x.evidence.map(chip));
 }
 
+// 예상 질문과 답: 질문(묻는 말이라 근거 없음) 아래 근거 달린 답. 답할 근거가 없으면 그대로 밝힌다
+function qaBlock(s) {
+  if (s.status === "blocked") return el("p", { class: "none", text: "필요한 정보가 개요에 없어 찾지 않았습니다." });
+  if (!s.qa.length) return el("p", { class: "none", text: s.empty_text });
+  return el("dl", { class: "qa" }, s.qa.map((g) => [
+    el("dt", {}, el("span", { class: "qmark", "aria-hidden": "true", text: "문" }), g.question),
+    el("dd", {}, g.answers.length
+      ? el("ul", { class: "items" }, g.answers.map(sentence))
+      : el("p", { class: "none", text: "자료에서 확인되지 않음 — 회의 전에 답을 준비하세요" })),
+  ]).flat());
+}
+
 function decided(d, key) {
   const hs = d.history.filter((h) => h.section === key);
   return hs.length ? hs.map((h) => el("p", { class: "decided" }, el("b", { text: h.by }), ` ${h.text}`)) : null;
@@ -140,6 +152,8 @@ function renderDeck(d) {
     let body;
     if (s.kind === "live") {
       body = liveBlock(d.live || {});
+    } else if (s.qa) {
+      body = qaBlock(s);
     } else if (s.sentences.length) {
       body = el("ul", { class: "items" }, s.sentences.map(sentence));
     } else {

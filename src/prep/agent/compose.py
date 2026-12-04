@@ -17,7 +17,7 @@ import re
 
 from prep.agent.deck import Claim, Deck, DeckSection, Sentence
 from prep.models import JsonModel, ModelError
-from prep.templates import Template
+from prep.templates import MAX_QUERIES_PER_SECTION, QA_KEY, Template
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +108,8 @@ def compose_section(
         if sec.kind == "internal" and sec.status == "ok":
             sec.status = "no_data"
         return False
+    if sec.key == QA_KEY:
+        return _compose_qa(sec, claims_ok, model, slots or {}, t)
     by_id = {c.id: c for c in claims_ok}
     picked: list[tuple[str, list[Claim]]] = []
     used_model = False
@@ -138,6 +140,97 @@ def compose_section(
     return used_model
 
 
+# ───────── 예상 질문과 답 ─────────
+
+MAX_QA_SENTENCES = 2  # 질문마다
+
+_QA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answers": {
+            "type": "array",
+            "maxItems": MAX_QUERIES_PER_SECTION * MAX_QA_SENTENCES,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "q": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "from": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["q", "text", "from"],
+            },
+        }
+    },
+    "required": ["answers"],
+}
+
+_QA_SYSTEM = "\n".join(
+    [
+        "회의 자료의 '예상 질문과 답'을 쓴다.",
+        f"질문마다 그 질문 아래 후보 문장만 재료로 답을 {MAX_QA_SENTENCES}문장 이내로 쓴다.",
+        "규칙:",
+        "- 후보에 없는 사실·숫자·이름·날짜를 더하지 않는다. 일반 지식으로 채우지 않는다.",
+        "- 숫자·단위·고유명사·날짜는 후보 글자 그대로. 짧게 다듬거나 합치는 것만 허용.",
+        "- 후보가 질문에 답하지 못하면 그 질문은 쓰지 않는다(빈 답이 정답).",
+        "- 원인을 단정하거나 책임을 판단하는 문장을 만들지 않는다.",
+        "- q에 질문 번호(1부터), from에 재료로 쓴 후보 번호(C1 등)를 모두 적는다.",
+    ]
+)
+
+
+def qa_groups(sec: DeckSection, claims: list[Claim]) -> list[tuple[str, list[Claim]]]:
+    """예상 질문마다 그 질문으로 받은 후보 (같은 문장이 두 질문에서 나오면 앞 질문 것)."""
+    return [(q, [c for c in claims if _norm(c.query) == _norm(q)]) for q in sec.queries]
+
+
+def _compose_qa(
+    sec: DeckSection, claims: list[Claim], model: JsonModel | None, slots: dict[str, str],
+    t: Template,
+) -> bool:  # fmt: skip
+    groups = qa_groups(sec, claims)
+    picked: list[tuple[int, str, list[Claim]]] = []
+    used_model = False
+    if model is not None:
+        topic = ", ".join(f"{t.slot(k).label}={v}" for k, v in slots.items() if v)
+        lines = [f"이번 사건: {topic or '정보 없음'}"]
+        for i, (q, cs) in enumerate(groups, 1):
+            lines.append(f"질문 {i}: {q}")
+            lines += [f"  {c.id}: {c.text}" for c in cs[: MAX_CLAIMS_TO_MODEL // len(groups)]]
+        try:
+            out = model.generate_json(_QA_SYSTEM, "\n".join(lines), _QA_SCHEMA)
+            used_model = True
+            items = out.get("answers")
+            for it in items if isinstance(items, list) else []:
+                if not isinstance(it, dict) or not isinstance(it.get("text"), str):
+                    continue
+                qi = it.get("q")
+                if not isinstance(qi, int) or not 1 <= qi <= len(groups):
+                    continue
+                own = {c.id: c for c in groups[qi - 1][1]}  # 그 질문의 후보만 재료
+                refs = it.get("from") if isinstance(it.get("from"), list) else []
+                cs = list({r: own[r] for r in refs if isinstance(r, str) and r in own}.values())
+                text = " ".join(it["text"].split())[:MAX_SENTENCE_CHARS]
+                if text and cs:
+                    picked.append((qi - 1, text, cs))
+        except ModelError:
+            log.info("compose qa 모델 실패 → 샅샅 문장 그대로")
+    if not used_model:
+        picked = [(i, cs[0].text, [cs[0]]) for i, (_, cs) in enumerate(groups) if cs]
+    picked.sort(key=lambda p: p[0])  # 질문 순서대로
+    count: dict[int, int] = {}
+    for qi, text, cs in picked:
+        if count.get(qi, 0) >= MAX_QA_SENTENCES:
+            continue
+        count[qi] = count.get(qi, 0) + 1
+        x = _sentence(sec, text, cs)
+        x.qa = groups[qi][0]
+        sec.sentences.append(x)
+    if sec.status in ("ok", "no_data"):
+        sec.status = "ok" if sec.sentences else "no_data"
+    log.info("compose qa 질문 %d 후보 %d → 문장 %d", len(groups), len(claims), len(sec.sentences))
+    return used_model
+
+
 _SUMMARY_SCHEMA = {
     "type": "object",
     "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SUMMARY}},
@@ -148,8 +241,11 @@ _SUMMARY_SCHEMA = {
 def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
     """핵심 요약: 검증된 문장 번호만 고른다. 모델이 실패하면 섹션마다 첫 문장."""
     pool = list(
-        {x.text: x for x in reversed([x for x in deck.all_sentences if x.verified])}.values()
-    )[::-1]  # 섹션마다 같은 글이면 처음 것 하나만
+        {
+            x.text: x
+            for x in reversed([x for x in deck.all_sentences if x.verified and x.section != QA_KEY])
+        }.values()
+    )[::-1]  # 섹션마다 같은 글이면 처음 것 하나만 · 예상 질문의 답은 본문과 겹쳐 요약에 넣지 않음
     ids = {x.id for x in pool}
     if not pool:
         return []

@@ -52,7 +52,7 @@ from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
 from prep.sources.local import LocalExternal
 from prep.store import open_store
-from prep.templates import Template, load_templates
+from prep.templates import QA_KEY, Template, load_templates
 from prep.web.runner import DeckRunner
 
 log = logging.getLogger(__name__)
@@ -176,11 +176,15 @@ def deck_view(
     num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
     sections = []
     for s in deck.sections:
-        sections.append({
+        view = {
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
             "sentences": [sent(x) for x in s.sentences],
             "empty_text": NO_DATA_TEXT if s.kind == "internal" and not s.sentences else "",
-        })  # fmt: skip
+        }  # fmt: skip
+        if s.key == QA_KEY:  # 예상 질문은 내용이라 보낸다 (다른 섹션의 하위 질문은 보내지 않음)
+            view["qa"] = [{"question": q, "answers": [sent(x) for x in s.sentences if x.qa == q]}
+                          for q in s.queries]  # fmt: skip
+        sections.append(view)
     by_id = {x.id: x for x in deck.all_sentences}
     titles = {s.key: s.title for s in deck.sections}
     claims = {(s.key, c.id): c for s in deck.sections for c in s.claims}

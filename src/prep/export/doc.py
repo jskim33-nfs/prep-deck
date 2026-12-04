@@ -20,7 +20,7 @@ from typing import Literal
 from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence
 from prep.agent.external import visible_external
 from prep.sources import CATALOG
-from prep.templates import Template
+from prep.templates import QA_KEY, Template
 
 KST = timezone(timedelta(hours=9))
 ROMAN = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ"]
@@ -126,6 +126,13 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
         history(s.key)
         if s.kind == "live":
             b += _live(deck, t)
+        elif s.key == QA_KEY and s.status != "blocked" and s.queries:
+            for q in s.queries:  # 질문(묻는 말, 각주 없음) 아래 근거 달린 답
+                b.append(Block("item", f"문) {q}"))
+                answers = [x for x in s.sentences if x.qa == q]
+                b += [_sentence(deck, x, "○") for x in answers]
+                if not answers:
+                    b.append(Block("plain", f"{NO_DATA_TEXT} — 회의 전에 답을 준비하세요"))
         elif s.sentences:
             b += [_sentence(deck, x, "○") for x in s.sentences]
         elif s.status == "blocked":

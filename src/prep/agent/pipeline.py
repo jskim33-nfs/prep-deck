@@ -31,7 +31,7 @@ from prep.client.satsat import SatsatPool
 from prep.models import JsonModel
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
-from prep.templates import Template
+from prep.templates import QA_KEY, Template
 
 log = logging.getLogger(__name__)
 
@@ -160,7 +160,7 @@ def _compose(t: Template, deck: Deck, model: JsonModel | None, progress: Progres
         progress("compose", s.key, i, len(internal))
         compose_section(t, s, model, deck.slots)
         n = len([c for c in s.claims if c.id not in s.excluded])
-        if n and not s.sentences:
+        if n and not s.sentences and s.key != QA_KEY:  # 예상 질문은 질문마다 따로 (_collect_checks)
             why = f"샅샅 답변 {n}문장이 섹션 주제와 맞지 않아 쓰지 않음"
             deck.check.append(CheckItem("섹션 제외", s.key, s.title, why))
 
@@ -204,6 +204,14 @@ def _collect_checks(t: Template, deck: Deck) -> None:
         for server, kind in s.errors.items():
             why = f"{server}: {_ERROR_TEXT.get(kind, kind)}"
             deck.check.append(CheckItem("서버 오류", s.key, s.title, why))
+        if s.key == QA_KEY and s.status in ("ok", "no_data"):
+            # 예상 질문마다: 답할 근거가 없으면 회의 전에 준비할 것으로
+            answered = {x.qa for x in s.sentences}
+            for q in s.queries:
+                if q not in answered:
+                    why = f"{NO_DATA_TEXT} — 회의 전에 답을 준비하세요"
+                    deck.check.append(CheckItem("자료 없음", s.key, q, why))
+            continue
         if s.status == "blocked" and not set(s.blocked_by) & asked:
             labels = ", ".join(t.slot(k).label for k in s.blocked_by)
             why = f"{labels} 정보가 없어 조사하지 않음"

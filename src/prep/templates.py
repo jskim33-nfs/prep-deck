@@ -33,6 +33,15 @@ SECTION_KINDS = ("internal", "live")
 RESERVED_SECTIONS = frozenset({"meeting", "summary", "qa", "check", "sources"})
 MAX_QUESTIONS_LIMIT = 3  # PRD: 한 번에 최대 3개
 MAX_QUERIES_PER_SECTION = 3  # ARCHITECTURE 4: 섹션당 1~3개
+# 예상 질문과 답 (PRD 5절 5번): 틀의 `qa:`가 있으면 코드가 실시간 구획 뒤에 붙이는 공통 섹션
+QA_KEY = "qa"
+QA_TITLE = "예상 질문과 답"
+QA_NOTE = (
+    "회의에서 참석자(유관기관·상급자)가 물을 만한 질문 중 "
+    "절차·기준·과거 사례·통계로 답할 수 있는 것. 질문 형태로(…는? …했나?) 쓰고, "
+    "이번 사건의 아직 모르는 현장 사실(당시 상태 등)은 묻지 않는다. "
+    "개요에 없는 사실·원인 단정은 넣지 않는다"
+)
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 _NAME_RE = re.compile(r"^_?[a-z][a-z0-9-]{0,47}$")  # '_'로 시작 = 예시(서버가 읽지 않음)
 
@@ -81,6 +90,8 @@ class Template:
     external_sources: tuple[str, ...] = ()
     # 질의형 외부 검색어 틀 (`{칸}`은 public 칸만 — sources/query.py가 채운다)
     news_query: str = ""
+    # 예상 질문 틀 (`{칸}` 채움). 있으면 sections 끝에 '예상 질문과 답' 섹션이 붙는다
+    qa: tuple[str, ...] = ()
     description: str = ""
     source_path: Path | None = field(default=None, compare=False)
 
@@ -201,6 +212,7 @@ def _build(raw: dict, fname: str) -> Template:
             else raw.get("external_query", "off"),
             external_sources=tuple(str(x) for x in raw.get("external_sources") or []),
             news_query=str(raw.get("news_query", "")).strip(),
+            qa=tuple(str(q) for q in raw.get("qa") or []),
             description=str(raw.get("description", "")),
         )
     except (AttributeError, TypeError, ValueError) as e:
@@ -295,8 +307,18 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
         for n in names:
             if n not in t.public_slot_keys:  # 사람·주소 칸이 검색어로 나가지 않게
                 raise bad(f"news_query의 '{{{n}}}'는 public 칸이 아닙니다.")
+    if len(t.qa) > MAX_QUERIES_PER_SECTION:
+        raise bad(f"qa(예상 질문)는 {MAX_QUERIES_PER_SECTION}개까지입니다.")
+    for q in t.qa:
+        for name in _placeholders(q, fname):
+            if name not in keys:
+                raise bad(f"qa 질문의 '{{{name}}}'은 정의된 칸이 아닙니다.")
 
-    return Template(**{**t.__dict__, "source_path": path})
+    sections = t.sections
+    if t.qa:  # 공통 섹션 — 실시간 구획 뒤(PRD 5절 순서), 여러 질문을 모으므로 대상 갈림은 묻지 않음
+        qa = Section(QA_KEY, QA_TITLE, "internal", t.qa, note=QA_NOTE, target_split=False)
+        sections = (*sections, qa)
+    return Template(**{**t.__dict__, "sections": sections, "source_path": path})
 
 
 def _placeholders(q: str, fname: str) -> list[str]:

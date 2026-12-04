@@ -157,6 +157,8 @@ external_query: confirm          # auto | confirm | off
 external_sources: [naver_news]   # prep.sources.CATALOG 이름
 news_query: "{region} {place} {product} 화재"   # 질의형 검색어 틀, public 칸만
 max_questions: 3
+qa:                              # 예상 질문과 답(공통 섹션, 실시간 구획 뒤). 틀 2개 + 계획 보강 1개 (P-20)
+  - "{product} 화재는 최근 몇 년간 얼마나 발생했나?"
 ```
 
 ## 9. 디렉터리 구조 (권장)
