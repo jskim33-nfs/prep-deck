@@ -14,7 +14,13 @@ NO_DATA_TEXT = "자료에서 확인되지 않음"
 
 SentenceKind = Literal["quote", "summary"]
 SectionStatus = Literal["ok", "no_data", "blocked", "failed", "not_ready"]
-CheckKind = Literal["검증 실패", "자료 없음", "정보 부족", "서버 오류", "등급 확인", "섹션 제외"]
+CheckKind = Literal[
+    "검증 실패", "자료 없음", "정보 부족", "서버 오류", "등급 확인", "섹션 제외", "기본값 적용"
+]
+QuestionKind = Literal["값갈림", "대상갈림", "부족", "신뢰"]
+# open: 화면에 띄움 · answered: 사용자가 답함 · defaulted: 기본값으로 처리(언제든 답할 수 있음)
+QuestionStatus = Literal["open", "answered", "defaulted"]
+FREE_TEXT = "__text__"  # 정보 부족 질문: 선택지 대신 글로 답함
 
 
 @dataclass
@@ -64,6 +70,37 @@ class CheckItem:
 
 
 @dataclass
+class Option:
+    key: str  # 답으로 돌아오는 값
+    label: str
+    claims: list[str] = field(default_factory=list)  # 이 선택지를 받치는 후보(C1 …) — 미리보기
+    evidence_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Question:
+    """점검 단계의 질문 카드 (ARCHITECTURE 4.1). 기본값은 만들 때 이미 덱에 적용돼 있다."""
+
+    id: str  # Q1 …
+    kind: QuestionKind
+    section: str  # 섹션 key ("" = 덱 전체, 예: 필수 칸)
+    prompt: str
+    options: list[Option]
+    default: str  # Option.key (정보 부족은 "" = 칸 없이)
+    priority: int  # 작을수록 먼저
+    status: QuestionStatus = "open"
+    answer: str | None = None  # 지금 덱에 적용된 답 (기본값이면 default)
+    slot: str = ""  # 정보 부족: 채울 칸
+    item: str = ""  # 값 갈림: 항목 이름 · 대상 갈림: 갈리는 칸 이름
+    affects: list[str] = field(default_factory=list)  # 다시 만들 섹션
+    same_as: str = ""  # 다른 섹션의 같은 갈림 질문 id → 그 답을 따른다(화면에 따로 띄우지 않음)
+
+    @property
+    def free_text(self) -> bool:
+        return self.kind == "부족"
+
+
+@dataclass
 class DeckSection:
     key: str
     title: str
@@ -74,6 +111,8 @@ class DeckSection:
     sentences: list[Sentence] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)  # 서버 → 오류 종류
     blocked_by: list[str] = field(default_factory=list)
+    checked: bool = False  # 점검 단계가 이 섹션의 갈림을 봤는가 (다시 조사하면 False)
+    excluded: list[str] = field(default_factory=list)  # 질문 답(기본값 포함)으로 뺀 후보 C…
 
 
 @dataclass
@@ -88,6 +127,12 @@ class Deck:
     check: list[CheckItem] = field(default_factory=list)
     missing_required: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=dict)  # 단계 → 초
+    ask: bool = True  # False = "묻지 말고 진행" (모든 질문 기본값)
+    questions: list[Question] = field(default_factory=list)
+    tier_answers: dict[str, str] = field(default_factory=dict)  # 등급 → include|exclude (신뢰 질문)
+
+    def question(self, qid: str) -> Question | None:
+        return next((q for q in self.questions if q.id == qid), None)
 
     def section(self, key: str) -> DeckSection:
         return next(s for s in self.sections if s.key == key)
@@ -121,9 +166,18 @@ def deck_from_dict(raw: dict) -> Deck:
         )
         for s in raw["sections"]
     ]
+    questions = [
+        Question(
+            **{k: v for k, v in q.items() if k != "options"},
+            options=[Option(**o) for o in q["options"]],
+        )
+        for q in raw.get("questions", [])
+    ]
+    skip = ("sections", "evidence", "check", "questions")
     return Deck(
-        **{k: v for k, v in raw.items() if k not in ("sections", "evidence", "check")},
+        **{k: v for k, v in raw.items() if k not in skip},
         sections=sections,
         evidence={k: Evidence(**e) for k, e in raw["evidence"].items()},
         check=[CheckItem(**c) for c in raw["check"]],
+        questions=questions,
     )

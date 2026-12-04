@@ -34,6 +34,7 @@ sections:
     note: "가설마다 현장에서 볼 것을 SOP 근거로. 원인을 판정하지 않는다"
   - key: cases
     title: 유사 감정 사례
+    target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음
     satsat: [fire]
     queries:
       - "{product} 화재 감정 사례"

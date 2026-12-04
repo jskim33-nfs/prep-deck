@@ -1,0 +1,440 @@
+"""checkpoint: 갈림·부족·신뢰를 점검해 질문 카드를 만든다 (ARCHITECTURE 4.1, PRD 4.3).
+
+원칙
+- 질문은 **답에 따라 덱이 달라질 때만**. 모든 질문에 기본값이 있고,
+  기본값은 만들 때 이미 덱에 적용한다
+  → 답을 기다리지 않고 덱은 끝까지 나오고, "모두 기본값으로"는 질문을 닫기만 하면 된다.
+- 한 번에 최대 `max_questions`(틀, 최대 3)개만 띄운다(중요도 순). 나머지·"묻지 말고 진행"은
+  기본값으로 처리해 "확인 필요"에 남긴다(언제든 답할 수 있음).
+- 모델은 갈림 후보를 찾기만 하고, 값·이름이 후보 문장에 실제로 있는지는 코드가 확인한다.
+
+종류 (중요도)
+- 정보 부족(0: 필수 칸 / 2: 칸이 비어 막힌 섹션): 칸을 글로 받는다. 기본 = 칸 없이 진행.
+- 값 갈림(1): 같은 항목의 숫자가 근거마다 다름. 기본 = 최종보·확정 등 가장 최근, 모르면 모두 표시.
+- 대상 갈림(3): 같은 종류의 다른 대상(모델·지역 등, 틀의 ask_if_split 칸)으로 비슷한 비중으로 갈림.
+  기본 = 모두 넣고 대상을 밝혀 쓰기. 여러 사례를 모으는 섹션(target_split: false)은 묻지 않는다.
+- 신뢰 낮음(4): 등급 정책이 ask인 문장. 기본 = 넣지 않음.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+
+from prep.agent.deck import Claim, Deck, DeckSection, Option, Question
+from prep.agent.intake import scrub_public
+from prep.agent.plan import Plan, make_plan
+from prep.models import JsonModel, ModelError
+from prep.templates import Template
+
+log = logging.getLogger(__name__)
+
+ALL = "all"
+DEFAULT = "__default__"  # 답으로 오면 "기본값으로 두기"
+SPLIT_KINDS = ("값갈림", "대상갈림")
+MAX_ANSWER_CHARS = 60
+MIN_TARGET_RATIO = 0.5  # 대상 갈림: 작은 묶음이 큰 묶음의 절반 이상일 때만 묻는다
+TIER_TEXT = {"R2": "AI 판독(스캔 이미지)·AI 요약", "R4": "언론 보도", "R5": "SNS"}
+
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "value_splits": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item": {"type": "string"},
+                    "values": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "value": {"type": "string"},
+                                "basis": {"type": "string"},
+                                "claims": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["value", "basis", "claims"],
+                        },
+                    },
+                },
+                "required": ["item", "values"],
+            },
+        },
+        "target_splits": {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "targets": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "claims": {"type": "array", "items": {"type": "string"}},
+                            },
+                            "required": ["name", "claims"],
+                        },
+                    }
+                },
+                "required": ["targets"],
+            },
+        },
+    },
+    "required": ["value_splits", "target_splits"],
+}
+
+
+def _flat(s: str) -> str:
+    return re.sub(r"[\s,'\"‘’“”]", "", s)
+
+
+def _nums(s: str) -> set[str]:
+    return {n.rstrip(".") for n in re.findall(r"\d[\d.]*", s.replace(",", ""))}
+
+
+# ───────── 갈림 찾기 ─────────
+
+
+def _system(split_dim: str) -> str:
+    lines = [
+        "회의 자료의 한 섹션에 쓸 후보 문장들을 점검한다. 갈림이 없으면 빈 목록이 정답이다.",
+        "value_splits: 같은 사건의 같은 항목(예: 이재민 수, 피해 면적)에",
+        "  후보마다 다른 숫자가 있을 때만.",
+        "- 서로 다른 사건·다른 항목의 숫자는 갈림이 아니다.",
+        "- value에는 후보 글자 그대로의 숫자와 단위.",
+        "- basis에는 후보에 적힌 기준(1보·최종보·날짜 등, 없으면 빈 문자열).",
+    ]
+    if split_dim:
+        lines += [
+            f"target_splits: 후보들이 '{split_dim}'에서 서로 다른 대상",
+            "  (예: 다른 모델명·다른 지역)으로 나뉠 때만.",
+            "- name은 후보 글자 그대로의 대상 이름. 대상이 하나뿐이면 빈 목록.",
+        ]
+    else:
+        lines.append("target_splits는 항상 빈 목록.")
+    lines.append("claims에는 그 값·대상을 담은 후보 번호(C1 등)를 모두 적는다.")
+    return "\n".join(lines)
+
+
+def _valid_claims(refs: object, by_id: dict[str, Claim]) -> list[Claim]:
+    if not isinstance(refs, list):
+        return []
+    return list({r: by_id[r] for r in refs if isinstance(r, str) and r in by_id}.values())
+
+
+def _basis_rank(basis: str) -> int:
+    if "최종" in basis:
+        return 1000
+    if "확정" in basis:
+        return 900
+    m = re.search(r"(\d+)\s*보", basis)
+    if m:
+        return int(m.group(1))
+    return -1
+
+
+def _evidence_of(claims: list[Claim]) -> list[str]:
+    out: list[str] = []
+    for c in claims:
+        out += [e for e in c.evidence_ids if e not in out]
+    return out
+
+
+def _value_question(
+    deck: Deck, sec: DeckSection, raw: dict, by_id: dict[str, Claim]
+) -> Question | None:
+    item = " ".join(str(raw.get("item", "")).split())
+    if not 2 <= len(item) <= 30:
+        return None
+    vals: list[tuple[str, str, list[Claim]]] = []
+    seen_nums: set[frozenset[str]] = set()
+    used: set[str] = set()
+    for v in raw.get("values") or []:
+        if not isinstance(v, dict):
+            continue
+        value = " ".join(str(v.get("value", "")).split())[:30]
+        claims = [c for c in _valid_claims(v.get("claims"), by_id) if c.id not in used]
+        nums = frozenset(_nums(value))
+        # 값의 숫자가 받치는 후보마다 그대로 있어야 (지어낸 값 거름)
+        if not nums or not claims or nums in seen_nums:
+            continue
+        if not all(nums <= _nums(c.text) for c in claims):
+            continue
+        basis = " ".join(str(v.get("basis", "")).split())[:20]
+        titles = " ".join(deck.evidence[e].title for c in claims for e in c.evidence_ids)
+        if basis and _flat(basis) not in _flat(" ".join(c.text for c in claims) + titles):
+            basis = ""  # 후보·근거 제목에 없는 기준은 버림
+        seen_nums.add(nums)
+        used |= {c.id for c in claims}
+        vals.append((value, basis, claims))
+    if len(vals) < 2:
+        return None
+    options = [
+        Option(f"v{i + 1}", f"{v} ({b})" if b else v, [c.id for c in cs], _evidence_of(cs))
+        for i, (v, b, cs) in enumerate(vals)
+    ]
+    ranks = [_basis_rank(b) for _, b, _ in vals]
+    best = max(ranks)
+    default = options[ranks.index(best)].key if best >= 0 and ranks.count(best) == 1 else ALL
+    all_claims = [c for _, _, cs in vals for c in cs]
+    options.append(Option(ALL, "모두 넣고 출처별로 표시", [c.id for c in all_claims],
+                          _evidence_of(all_claims)))  # fmt: skip
+    prompt = f"'{item}' 값이 자료마다 다릅니다. 어느 기준으로 정리할까요?"
+    return Question("", "값갈림", sec.key, prompt,
+                    options, default, 1, item=item, affects=[sec.key])  # fmt: skip
+
+
+def _target_question(
+    sec: DeckSection, raw: dict, by_id: dict[str, Claim], dim: str
+) -> Question | None:
+    targets: list[tuple[str, list[Claim]]] = []
+    used: set[str] = set()
+    for tr in raw.get("targets") or []:
+        if not isinstance(tr, dict):
+            continue
+        name = " ".join(str(tr.get("name", "")).split())[:30]
+        claims = [c for c in _valid_claims(tr.get("claims"), by_id) if c.id not in used]
+        if len(_flat(name)) < 2 or not claims:
+            continue
+        if not any(_flat(name) in _flat(c.text) for c in claims):
+            continue  # 대상 이름이 후보에 없음
+        if any(_flat(name) == _flat(n) for n, _ in targets):
+            continue
+        used |= {c.id for c in claims}
+        targets.append((name, claims))
+    if len(targets) < 2:
+        return None
+    sizes = [len(cs) for _, cs in targets]
+    if min(sizes) / max(sizes) < MIN_TARGET_RATIO:
+        return None  # 한쪽이 대부분 → 묻지 않고 모두 넣음(대상을 밝혀 씀)
+    options = [Option(f"t{i + 1}", n, [c.id for c in cs], _evidence_of(cs))
+               for i, (n, cs) in enumerate(targets)]  # fmt: skip
+    all_claims = [c for _, cs in targets for c in cs]
+    options.append(Option(ALL, "모두 넣고 대상을 밝혀 쓰기", [c.id for c in all_claims],
+                          _evidence_of(all_claims)))  # fmt: skip
+    names = "·".join(n for n, _ in targets)
+    return Question("", "대상갈림", sec.key,
+                    f"자료가 서로 다른 {dim}({names})으로 나뉩니다. 어느 쪽으로 정리할까요?",
+                    options, ALL, 3, item=dim, affects=[sec.key])  # fmt: skip
+
+
+def _section_splits(t: Template, deck: Deck, sec: DeckSection, model: JsonModel) -> list[Question]:
+    claims = [c for c in sec.claims if c.id not in sec.excluded]
+    if len(claims) < 2:
+        return []
+    split_slots = [s.label for s in t.slots if s.ask_if_split]
+    dim = "·".join(split_slots) if t.section(sec.key).target_split and split_slots else ""
+    user = "\n".join([f"섹션: {sec.title}", "후보 문장:", *(f"{c.id}: {c.text}" for c in claims)])
+    try:
+        out = model.generate_json(_system(dim), user, _SCHEMA)
+    except ModelError:
+        log.info("checkpoint %s 모델 실패 → 질문 없음", sec.key)
+        return []
+    by_id = {c.id: c for c in claims}
+    qs: list[Question] = []
+    items: set[str] = set()
+    for raw in out.get("value_splits") or []:
+        q = _value_question(deck, sec, raw, by_id) if isinstance(raw, dict) else None
+        if q and q.item not in items:
+            items.add(q.item)
+            qs.append(q)
+    for raw in (out.get("target_splits") or []) if dim else []:
+        q = _target_question(sec, raw, by_id, dim) if isinstance(raw, dict) else None
+        if q:
+            qs.append(q)
+            break
+    return qs
+
+
+def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question]:
+    asked = {q.slot for q in deck.questions if q.kind == "부족"}
+    blocked = {k for s in deck.sections for k in s.blocked_by}
+    keys = [k for k in [*deck.missing_required, *sorted(blocked)] if k not in asked]
+    out: list[Question] = []
+    for key in dict.fromkeys(keys):
+        affects = [s.key for s in t.sections if s.kind == "internal"
+                   and any("{" + key + "}" in q for q in s.queries)]  # fmt: skip
+        if not affects:
+            continue  # 답해도 덱이 달라지지 않음 → 묻지 않는다
+        slot = t.slot(key)
+        hint = f" ({slot.hint})" if slot.hint else ""
+        out.append(Question(
+            "", "부족", "", f"{slot.label}을(를) 알려 주세요.{hint}",
+            [Option("", "모름 — 그 정보 없이 정리")], "", 0 if slot.required else 2,
+            slot=key, item=slot.label, affects=affects,
+        ))  # fmt: skip
+    return out
+
+
+def _excluded_by(deck: Deck, sec_key: str) -> list[str]:
+    """섹션의 값·대상 질문 답(또는 기본값)으로 빠지는 후보."""
+    out: list[str] = []
+    for q in deck.questions:
+        if q.section != sec_key or q.kind not in ("값갈림", "대상갈림"):
+            continue
+        ans = q.answer if q.answer is not None else q.default
+        if ans == ALL:
+            continue
+        keep = next((o for o in q.options if o.key == ans), None)
+        if keep is None:
+            continue
+        for o in q.options:
+            if o.key not in (ans, ALL):
+                out += [c for c in o.claims if c not in keep.claims and c not in out]
+    return out
+
+
+def assign_status(t: Template, deck: Deck) -> None:
+    """띄울 질문 고르기: 묻는 모드면 중요도 순 max_questions개만 open, 나머지는 defaulted."""
+    waiting = [q for q in deck.questions if q.status == "open" and not q.same_as]
+    waiting.sort(key=lambda q: (q.priority, int(q.id[1:])))
+    limit = t.max_questions if deck.ask else 0
+    for i, q in enumerate(waiting):
+        if i >= limit:
+            q.status = "defaulted"
+    _sync_linked(deck)
+
+
+def _sync_linked(deck: Deck) -> None:
+    """같은 갈림 질문(same_as)은 원래 질문의 답·상태를 따른다 (선택지 순서가 같음)."""
+    for q in deck.questions:
+        src = deck.question(q.same_as) if q.same_as else None
+        if src is not None:
+            q.answer, q.status = src.answer, src.status
+
+
+def _same_split(a: Question, b: Question) -> bool:
+    return (a.kind == b.kind and a.kind in SPLIT_KINDS and a.item == b.item
+            and [o.label for o in a.options] == [o.label for o in b.options])  # fmt: skip
+
+
+def _add(deck: Deck, qs: list[Question]) -> None:
+    n = max((int(q.id[1:]) for q in deck.questions), default=0)
+    for q in qs:
+        n += 1
+        q.id = f"Q{n}"
+        q.answer = q.default  # 기본값은 바로 적용
+        # 다른 섹션에서 똑같이 갈린 질문은 한 번만 묻는다
+        src = next((o for o in deck.questions if not o.same_as and _same_split(o, q)), None)
+        if src is not None:
+            q.same_as = src.id
+            src.affects += [k for k in q.affects if k not in src.affects]
+        deck.questions.append(q)
+
+
+def run_checkpoint(t: Template, deck: Deck, plan: Plan | None, model: JsonModel | None) -> int:
+    """아직 점검하지 않은 섹션을 점검해 질문을 더하고 기본값을 적용한다. 더한 질문 수."""
+    new = _slot_questions(t, deck, plan)
+    for sec in deck.sections:
+        if sec.kind != "internal" or sec.checked:
+            continue
+        if model is not None:
+            new += _section_splits(t, deck, sec, model)
+        sec.checked = True
+    _add(deck, new)
+    for sec in deck.sections:
+        sec.excluded = _excluded_by(deck, sec.key)
+    assign_status(t, deck)
+    log.info("checkpoint 질문 %d (전체 %d, 띄움 %d)", len(new), len(deck.questions),
+             sum(1 for q in deck.questions if q.status == "open"))  # fmt: skip
+    return len(new)
+
+
+def trust_questions(t: Template, deck: Deck, held: dict[str, int]) -> int:
+    """검증 단계에서 등급 정책 ask로 보류된 문장 → 등급마다 질문 하나 (기본: 넣지 않음)."""
+    have = {q.item for q in deck.questions if q.kind == "신뢰"}
+    new = [
+        Question(
+            "",
+            "신뢰",
+            "",
+            f"{n}문장이 {TIER_TEXT.get(tier, tier)} 자료에만 기대고 있습니다. 덱에 넣을까요?",
+            [Option("include", "표시해서 넣기"), Option("exclude", "넣지 않기")],
+            "exclude",
+            4,
+            item=tier,
+        )  # fmt: skip
+        for tier, n in sorted(held.items())
+        if n and tier not in have and tier not in deck.tier_answers
+    ]
+    _add(deck, new)
+    assign_status(t, deck)
+    return len(new)
+
+
+# ───────── 답 반영 ─────────
+
+
+class AnswerError(ValueError):
+    pass
+
+
+def apply_answers(
+    t: Template, deck: Deck, plan: Plan | None, answers: dict[str, str], model: JsonModel | None
+) -> tuple[str | None, Plan | None]:
+    """사용자 답을 덱에 반영한다. (다시 시작할 단계 또는 None, 새 계획). 잘못된 답은 건너뜀."""
+    restart: list[str] = []
+    for qid, raw in answers.items():
+        q = deck.question(qid)
+        if q is None or q.same_as or not isinstance(raw, str):
+            continue
+        status = "answered"
+        if raw == DEFAULT:  # "모두 기본값으로" — 기본값 그대로, 확인 필요에 남김
+            raw, status = q.default, "defaulted"
+        moved = (q.status == "defaulted") != (status == "defaulted")  # 확인 필요 목록이 바뀜
+        if q.kind == "부족":
+            slot = t.slot(q.slot)
+            value = " ".join(raw.split())[:MAX_ANSWER_CHARS]
+            if slot.public:
+                value = scrub_public(value, region=q.slot == "region")
+            q.answer, q.status = value, status if value or status == "defaulted" else "answered"
+            if value and value != deck.slots.get(q.slot):
+                deck.slots[q.slot] = value
+                deck.missing_required = [k for k in deck.missing_required if k != q.slot]
+                plan = _replan(t, deck, plan, q.affects, model)
+                restart.append("research")
+            elif moved:
+                restart.append("compose")
+            continue
+        if raw not in {o.key for o in q.options}:
+            continue
+        changed = raw != q.answer
+        q.answer, q.status = raw, status
+        if q.kind == "신뢰" and changed:
+            deck.tier_answers[q.item] = raw
+        if changed or moved:
+            restart.append("compose")
+    _sync_linked(deck)
+    for sec in deck.sections:
+        sec.excluded = _excluded_by(deck, sec.key)
+    order = ["research", "compose"]
+    stage = min(restart, key=order.index) if restart else None
+    log.info("답 %d개 반영 → %s", len(answers), stage or "다시 만들 것 없음")
+    return stage, plan
+
+
+def _replan(
+    t: Template, deck: Deck, plan: Plan | None, affects: list[str], model: JsonModel | None
+) -> Plan:
+    """칸이 채워진 섹션만 새 계획으로 바꾸고, 그 섹션의 조사 결과·질문을 지운다."""
+    fresh = make_plan(t, deck.overview, deck.slots, model)
+    if plan is None:
+        plan = fresh
+    else:
+        new_by_key = {s.key: s for s in fresh.sections}
+        plan.sections = [new_by_key[s.key] if s.key in affects else s for s in plan.sections]
+    deck.sections = [s for s in deck.sections if s.key not in affects]
+    # 지운 섹션의 후보 번호를 가리키던 값·대상 질문은 의미가 없어짐
+    deck.questions = [q for q in deck.questions
+                      if not (q.section in affects and q.kind in SPLIT_KINDS)]  # fmt: skip
+    ids = {q.id for q in deck.questions}
+    for q in deck.questions:
+        if q.same_as and q.same_as not in ids:  # 원래 질문이 지워지면 혼자 선다
+            q.same_as = ""
+    return plan

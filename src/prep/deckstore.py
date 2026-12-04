@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS decks (
     expires_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS decks_owner ON decks(owner, created_at);
+CREATE TABLE IF NOT EXISTS deck_answers (
+    deck_id     TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+    qid         TEXT NOT NULL,
+    answer      TEXT NOT NULL,
+    at          TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS deck_steps (
     deck_id     TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
     stage       TEXT NOT NULL,
@@ -121,6 +127,40 @@ class DeckStore:
                 raise KeyError("덱이 없습니다.")
             self._step(deck_id, job.stage, status)
             self._conn.commit()
+
+    def add_answers(self, deck_id: str, owner: str, answers: dict[str, str]) -> bool:
+        """질문 답 받기 (만든 사람만). 일꾼이 덱 작업 사이에 꺼내 반영한다.
+
+        끝난 덱은 다시 running이 된다."""
+        if not DECK_ID_RE.match(deck_id):
+            return False
+        now = _iso(self._now())
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT status FROM decks WHERE id=? AND owner=? AND expires_at>?",
+                (deck_id, owner, now),
+            ).fetchone()
+            if row is None:
+                return False
+            self._conn.executemany(
+                "INSERT INTO deck_answers VALUES (?,?,?,?)",
+                [(deck_id, q, a, now) for q, a in answers.items()],
+            )
+            self._conn.execute("UPDATE decks SET status='running', updated_at=? WHERE id=?",
+                               (now, deck_id))  # fmt: skip
+            self._step(deck_id, "answers", "running")
+            self._conn.commit()
+        return True
+
+    def take_answers(self, deck_id: str) -> dict[str, str]:
+        """쌓인 답을 꺼내고 지운다 (같은 질문은 마지막 답)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT qid, answer FROM deck_answers WHERE deck_id=? ORDER BY rowid", (deck_id,)
+            ).fetchall()
+            self._conn.execute("DELETE FROM deck_answers WHERE deck_id=?", (deck_id,))
+            self._conn.commit()
+        return dict(rows)
 
     def mark_failed(self, deck_id: str) -> None:
         with self._lock:

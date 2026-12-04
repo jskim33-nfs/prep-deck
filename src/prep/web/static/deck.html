@@ -13,9 +13,23 @@
   <div class="status"><span id="user"></span><button id="logout" class="link" type="button">로그아웃</button></div>
 </header>
 <div class="desk">
+  <div class="main-col">
+  <section id="asks" class="asks no-print" hidden aria-labelledby="asks-h">
+    <h2 id="asks-h">정해 주세요</h2>
+    <p class="asks-lead" id="asks-lead"></p>
+    <form id="ask-form">
+      <div id="cards"></div>
+      <div class="ask-actions">
+        <button class="btn" type="submit" id="ask-send">이 답으로 다시 정리</button>
+        <button class="btn quiet" type="button" id="ask-default">모두 기본값으로</button>
+        <p class="error" id="ask-error" role="alert"></p>
+      </div>
+    </form>
+  </section>
   <article id="sheet" class="sheet doc" aria-live="polite">
     <p class="muted">자료를 불러오는 중입니다.</p>
   </article>
+  </div>
   <aside class="aside" id="aside">
     <div class="panel ev-panel" id="ev-panel" hidden>
       <h3 id="ev-head">근거</h3>

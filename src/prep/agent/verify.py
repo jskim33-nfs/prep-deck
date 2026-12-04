@@ -134,8 +134,10 @@ class PageCache:
         return self.pages[key]
 
 
-def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> None:
+def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> dict[str, int]:
+    """덱 문장 검증. 등급 정책 ask로 보류한 문장 수(등급별)를 돌려준다 → 신뢰 질문."""
     pages = PageCache(pool, user)
+    held: dict[str, int] = {}
     # 근거 등급: 쪽에 원문 글자가 없고 AI 판독만 → R2
     for ev in deck.evidence.values():
         p = pages.get(ev.server, ev.doc_id, ev.page_no)
@@ -162,12 +164,13 @@ def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> None
             only_ai = all(c.kind == "summary" for c in claims)  # 샅샅 AI 요약만
             x.tier = "R2" if all(e.tier == "R2" for e in evs) or only_ai else "R1"
             policy = t.policy.get(x.tier, "include")
+            if policy == "ask" and x.tier in deck.tier_answers:  # 신뢰 질문에 답함
+                policy = "include_marked" if deck.tier_answers[x.tier] == "include" else "exclude"
             if policy == "exclude":
                 dropped += 1
                 continue
-            if policy == "ask":
-                why = f"{x.tier} 자료 — 넣을지 확인"
-                deck.check.append(CheckItem("등급 확인", sec.key, x.text, why, x.evidence_ids))
+            if policy == "ask":  # 신뢰 질문으로 (기본: 넣지 않음)
+                held[x.tier] = held.get(x.tier, 0) + 1
                 moved += 1
                 continue
             x.marked = policy == "include_marked"
@@ -178,3 +181,4 @@ def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> None
             sec.status = "no_data"
     log.info("verify 통과 %d 확인필요로 %d 정책제외 %d",
              len(deck.all_sentences), moved, dropped)  # fmt: skip
+    return held

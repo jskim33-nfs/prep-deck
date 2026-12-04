@@ -74,9 +74,14 @@ def _user(t: Template, sec: DeckSection, slots: dict[str, str]) -> str:
     topic = ", ".join(f"{t.slot(k).label}={v}" for k, v in slots.items() if v)
     lines.append(f"이번 사건: {topic or '정보 없음'}")
     lines.append("후보 문장:")
-    for c in sec.claims[:MAX_CLAIMS_TO_MODEL]:
+    for c in usable(sec)[:MAX_CLAIMS_TO_MODEL]:
         lines.append(f"{c.id}: {c.text}")
     return "\n".join(lines)
+
+
+def usable(sec: DeckSection) -> list[Claim]:
+    """질문 답(기본값 포함)으로 뺀 후보를 뺀 나머지."""
+    return [c for c in sec.claims if c.id not in sec.excluded]
 
 
 def _merge_evidence(claims: list[Claim]) -> list[str]:
@@ -98,9 +103,12 @@ def compose_section(
 ) -> bool:
     """섹션 문장을 채운다. 모델 결과를 썼으면 True."""
     sec.sentences = []
-    if sec.kind != "internal" or not sec.claims:
+    claims_ok = usable(sec)
+    if sec.kind != "internal" or not claims_ok:
+        if sec.kind == "internal" and sec.status == "ok":
+            sec.status = "no_data"
         return False
-    by_id = {c.id: c for c in sec.claims}
+    by_id = {c.id: c for c in claims_ok}
     picked: list[tuple[str, list[Claim]]] = []
     used_model = False
     if model is not None:
@@ -121,11 +129,11 @@ def compose_section(
         except ModelError:
             log.info("compose %s 모델 실패 → 샅샅 문장 그대로", sec.key)
     if not used_model:
-        picked = [(c.text, [c]) for c in sec.claims[:MAX_SENTENCES]]
+        picked = [(c.text, [c]) for c in claims_ok[:MAX_SENTENCES]]
     for text, claims in picked[:MAX_SENTENCES]:
         sec.sentences.append(_sentence(sec, text, claims))
-    if not sec.sentences:
-        sec.status = "no_data"
+    if sec.status in ("ok", "no_data"):
+        sec.status = "ok" if sec.sentences else "no_data"
     log.info("compose %s 후보 %d → 문장 %d", sec.key, len(sec.claims), len(sec.sentences))
     return used_model
 
@@ -139,7 +147,9 @@ _SUMMARY_SCHEMA = {
 
 def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
     """핵심 요약: 검증된 문장 번호만 고른다. 모델이 실패하면 섹션마다 첫 문장."""
-    pool = [x for x in deck.all_sentences if x.verified]
+    pool = list(
+        {x.text: x for x in reversed([x for x in deck.all_sentences if x.verified])}.values()
+    )[::-1]  # 섹션마다 같은 글이면 처음 것 하나만
     ids = {x.id for x in pool}
     if not pool:
         return []
@@ -163,7 +173,7 @@ def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
             log.info("summary 모델 실패 → 섹션 첫 문장")
     firsts: list[str] = []
     for s in deck.sections:
-        first = next((x.id for x in s.sentences if x.verified), None)
+        first = next((x.id for x in s.sentences if x.verified and x.id in ids), None)
         if first:
             firsts.append(first)
     return firsts[:MAX_SUMMARY]

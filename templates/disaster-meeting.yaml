@@ -33,6 +33,7 @@ sections:
     note: "이번 사건의 내부 보고만. 과거 사건의 숫자를 이번 사건 것으로 쓰지 않는다. 보고 차수·기준 시각 표시"
   - key: past
     title: 과거 유사 재난 대응
+    target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음
     queries:
       - "{region} {disaster_kind} 상황보고 최종보"
       - "{disaster_kind} 대응 결과 보도자료"

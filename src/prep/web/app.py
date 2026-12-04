@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -34,7 +35,8 @@ from pydantic import BaseModel, Field
 from satsat.security import auth
 from satsat.store.storage import Storage
 
-from prep.agent.deck import NO_DATA_TEXT, Deck
+from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
+from prep.agent.deck import NO_DATA_TEXT, Deck, Question
 from prep.agent.pipeline import new_job
 from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
@@ -48,7 +50,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE = "prep_session"
 CSRF_HEADER = "x-prep"
 PUBLIC_PATHS = {"/login", "/api/login"}
-RATE_LIMITS = {"deck_create": 5, "deck_read": 120}
+RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30}
 MAX_OVERVIEW = 1000
 SSE_WAIT = 15.0
 PURGE_EVERY = 6 * 3600
@@ -71,8 +73,10 @@ STAGE_LABELS = {
     "plan": "물어볼 것 정하기",
     "research": "샅샅에서 자료 찾기",
     "compose": "문장 고르기",
+    "checkpoint": "갈리는 곳 점검",
     "verify": "근거 확인",
 }
+QID_RE = re.compile(r"^Q\d{1,3}$")
 
 
 @dataclass
@@ -95,6 +99,12 @@ class LoginBody(BaseModel):
 class DeckBody(BaseModel):
     template: str = Field(min_length=1, max_length=48)
     overview: str = Field(min_length=4, max_length=MAX_OVERVIEW)
+    ask: bool = True  # False = "묻지 말고 진행"
+
+
+class AnswerBody(BaseModel):
+    answers: dict[str, str] = Field(default_factory=dict, max_length=20)
+    all_default: bool = False  # "모두 기본값으로"
 
 
 def _ip(request: Request) -> str:
@@ -132,7 +142,48 @@ def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
             "empty_text": NO_DATA_TEXT if s.kind == "internal" and not s.sentences else "",
         })  # fmt: skip
     by_id = {x.id: x for x in deck.all_sentences}
+    titles = {s.key: s.title for s in deck.sections}
+    claims = {(s.key, c.id): c for s in deck.sections for c in s.claims}
+
+    def preview(q: Question, eids: list[str], cids: list[str]) -> list[dict]:
+        out = [{"text": claims[(q.section, c)].text} for c in cids if (q.section, c) in claims]
+        for i, e in enumerate(eids[: len(out) or 3]):
+            ev = deck.evidence.get(e)
+            if ev is None:
+                continue
+            item = {"n": num.get(e), "title": ev.title, "page": ev.page_no, "url": ev.url,
+                    "server": ev.server}  # fmt: skip
+            if i < len(out):
+                out[i] |= item
+            else:
+                out.append(item)
+        return out
+
+    def where(q: Question) -> str:
+        keys = q.affects if q.kind in SPLIT_KINDS else [q.section]
+        return "·".join(titles[k] for k in keys if k in titles)
+
+    def label_of(q: Question) -> str:
+        if q.kind == "부족":
+            return q.answer or "그 정보 없이"
+        return next((o.label for o in q.options if o.key == q.answer), "")
+
+    questions = [
+        {"id": q.id, "kind": q.kind, "section": where(q), "prompt": q.prompt,
+         "status": q.status, "answer": q.answer, "default": q.default, "free_text": q.free_text,
+         "options": [{"key": o.key, "label": o.label,
+                      "preview": preview(q, o.evidence_ids, o.claims)} for o in q.options]}
+        for q in deck.questions if not q.same_as
+    ]  # fmt: skip
+    history = [
+        {"section": q.section, "text": f"{q.item}: {label_of(q)} 기준으로 정리함",
+         "by": "사용자 선택" if q.status == "answered" else "기본값"}
+        for q in deck.questions if q.status != "open" and q.kind != "신뢰"
+    ]  # fmt: skip
     return info | {
+        "ask": deck.ask,
+        "questions": questions,
+        "history": history,
         "template_title": deck.title,
         "overview": deck.overview,
         "slots": [
@@ -301,7 +352,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         if len(overview) < 4:
             raise HTTPException(400, "사건 개요를 한 줄 이상 적어 주세요.")
         user = user_of(request)
-        deck_id = ctx.store.create(user, new_job(t, overview))
+        deck_id = ctx.store.create(user, new_job(t, overview, ask=body.ask))
         audit(request, "deck_create", deck_id)
         ctx.runner.submit(deck_id, user)
         return {"id": deck_id}
@@ -322,6 +373,27 @@ def create_app(ctx: PrepContext) -> FastAPI:
         t = ctx.templates.get(job.deck.template)
         info = {"id": deck_id} | meta
         return deck_view(job.deck, t, info)
+
+    @app.post("/api/decks/{deck_id}/answers")
+    def api_deck_answers(deck_id: str, body: AnswerBody, request: Request) -> dict:
+        """질문 답 (또는 모두 기본값으로). 덱은 일꾼이 영향받은 섹션만 다시 만든다."""
+        limit(request, "deck_answer")
+        user = user_of(request)
+        job = ctx.store.get(own_deck_id(deck_id), user)
+        if job is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        answers = {k: v[:200] for k, v in body.answers.items() if QID_RE.match(k)}
+        if body.all_default:
+            answers |= {q.id: DEFAULT for q in job.deck.questions if q.status == "open"}
+        known = {q.id: q for q in job.deck.questions}
+        answers = {k: v for k, v in answers.items() if k in known}
+        if not answers:
+            raise HTTPException(400, "답할 질문이 없습니다.")
+        ctx.store.add_answers(deck_id, user, answers)
+        for k in answers:  # 감사 로그: 질문 종류만 (답 내용 없음)
+            audit(request, "answer_question", f"{deck_id}:{known[k].kind}")
+        ctx.runner.submit(deck_id, user)
+        return {"ok": True, "count": len(answers)}
 
     @app.delete("/api/decks/{deck_id}")
     def api_deck_delete(deck_id: str, request: Request) -> dict:

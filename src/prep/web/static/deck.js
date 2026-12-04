@@ -2,9 +2,11 @@
 // 덱 화면: 만드는 중이면 진행 단계(SSE), 끝나면 보고서 한 장. 근거 꼬리표 → 오른쪽 안내 → 샅샅 원본
 const ROMAN = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ"];
 const SERVER = { fire: "화재 샅샅", admin: "행정 샅샅" };
-const STEP_ORDER = ["intake", "plan", "research", "compose", "verify"];
-const CHECK_ORDER = ["검증 실패", "등급 확인", "섹션 제외", "자료 없음", "정보 부족", "서버 오류"];
+const STEP_ORDER = ["intake", "plan", "research", "checkpoint", "compose", "verify"];
+const CHECK_ORDER = ["기본값 적용", "검증 실패", "등급 확인", "섹션 제외", "자료 없음", "정보 부족", "서버 오류"];
+const KIND = { "값갈림": "값이 갈림", "대상갈림": "대상이 갈림", "부족": "정보 필요", "신뢰": "자료 신뢰" };
 const CHECK_HELP = {
+  "기본값 적용": "기본값으로 정리한 곳 — 답하면 다시 정리합니다",
   "검증 실패": "근거와 맞지 않아 본문에서 뺀 문장",
   "등급 확인": "넣을지 정해야 하는 자료",
   "섹션 제외": "찾았지만 이번 사건과 맞지 않아 쓰지 않은 자료",
@@ -18,6 +20,8 @@ const sheet = document.getElementById("sheet");
 let me = null;
 let evById = {};
 let pressed = null;
+let current = null; // 지금 보이는 덱
+const shown = new Set(); // 기본값으로 처리됐지만 다시 열어 둔 질문
 
 // ───────── 진행 ─────────
 
@@ -103,15 +107,20 @@ function sentence(x) {
     x.evidence.map(chip));
 }
 
-function sectionBlock(no, title, body, extraClass = "") {
+function decided(d, key) {
+  const hs = d.history.filter((h) => h.section === key);
+  return hs.length ? hs.map((h) => el("p", { class: "decided" }, el("b", { text: h.by }), ` ${h.text}`)) : null;
+}
+
+function sectionBlock(no, title, body, extraClass = "", notes = null) {
   return el("section", { class: extraClass },
-    el("h2", {}, el("span", { class: "no", text: ROMAN[no] || String(no + 1) + "." }), title), body);
+    el("h2", {}, el("span", { class: "no", text: ROMAN[no] || String(no + 1) + "." }), title), notes, body);
 }
 
 function renderDeck(d) {
   evById = Object.fromEntries(d.evidence.map((e) => [e.id, e]));
   let no = 0;
-  const parts = [head(d)];
+  const parts = [head(d), decided(d, "")];
   if (d.status === "failed") {
     parts.push(el("div", { class: "failed-box" },
       el("p", { text: "자료를 끝까지 만들지 못했습니다. 아래는 멈추기 전까지 모은 내용입니다. 같은 개요로 다시 만들어 보세요." })));
@@ -134,7 +143,7 @@ function renderDeck(d) {
     } else {
       body = el("p", { class: "none", text: s.status === "blocked" ? "필요한 정보가 개요에 없어 찾지 않았습니다." : s.empty_text });
     }
-    parts.push(sectionBlock(no++, s.title, body));
+    parts.push(sectionBlock(no++, s.title, body, "", decided(d, s.key)));
   }
 
   if (d.check.length) {
@@ -147,7 +156,8 @@ function renderDeck(d) {
           el("li", { class: "item" },
             el("span", { class: "t", text: c.section && c.text !== sectionTitle[c.section] ? `${sectionTitle[c.section] || ""}: ${c.text}` : c.text }),
             el("span", { class: "why", text: c.reason }),
-            c.evidence.map(chip)))),
+            c.evidence.map(chip),
+            k === "기본값 적용" ? againButton(d, c) : null))),
       ]))));
   }
 
@@ -159,9 +169,85 @@ function renderDeck(d) {
           el("span", { class: "src", text: ` ${e.page}쪽 · ${SERVER[e.server] || e.server}${e.ai_read ? " · AI 판독" : ""}` })))))
     : el("p", { class: "none", text: "본문에 쓴 근거가 없습니다." })));
 
-  sheet.replaceChildren(...parts);
+  sheet.replaceChildren(...parts.filter(Boolean));
+  renderAsks(d);
   document.getElementById("tools-panel").hidden = false;
   document.title = `PREP — ${d.template_title}`;
+}
+
+// ───────── 질문 카드 ─────────
+
+function againButton(d, c) {
+  const q = d.questions.find((x) => x.status === "defaulted" && x.prompt === c.text);
+  if (!q) return null;
+  return el("button", { class: "link again no-print", type: "button", text: "답하기",
+    onclick: () => { shown.add(q.id); renderAsks(d); document.getElementById("asks").scrollIntoView({ block: "start" }); } });
+}
+
+function optionRow(q, o) {
+  const picked = (q.answer ?? q.default) === o.key;
+  return el("label", { class: "opt" },
+    el("input", { type: "radio", name: q.id, value: o.key, checked: picked }),
+    el("span", {}, el("span", { class: "lbl", text: o.label }), o.key === q.default ? el("span", { class: "dflt", text: "기본" }) : null),
+    o.preview.length ? el("ul", { class: "pv" }, o.preview.slice(0, 3).map((p) =>
+      el("li", {},
+        el("span", { class: p.n ? "ev" : "ev blank", text: p.n ? String(p.n) : "0", "aria-hidden": p.n ? null : "true" }),
+        el("span", {}, p.text ? el("q", { text: p.text }) : null,
+          p.title ? ` ${p.title} ${p.page}쪽` : "")))) : null);
+}
+
+function card(q) {
+  const legend = el("legend", {}, el("span", { class: "kind-tag", text: KIND[q.kind] || q.kind }), q.prompt,
+    q.section ? el("span", { class: "where", text: q.section }) : null);
+  if (q.free_text) {
+    return el("fieldset", { class: "card" }, legend,
+      el("div", { class: "free" },
+        el("input", { type: "text", name: q.id, maxlength: "60", value: q.status === "answered" ? q.answer || "" : "", "aria-label": q.prompt }),
+        el("small", { text: "비워 두면 그 정보 없이 정리합니다" })));
+  }
+  return el("fieldset", { class: "card" }, legend, q.options.map((o) => optionRow(q, o)));
+}
+
+function renderAsks(d) {
+  const box = document.getElementById("asks");
+  const qs = d.questions.filter((q) => q.status === "open" || shown.has(q.id));
+  box.hidden = !qs.length || d.status !== "done";
+  if (box.hidden) return;
+  const later = d.questions.filter((q) => q.status === "defaulted" && !shown.has(q.id)).length;
+  document.getElementById("asks-lead").textContent =
+    "자료가 갈리는 곳입니다. 지금 덱은 기본값으로 정리돼 있고, 답하면 해당 부분만 다시 정리합니다." +
+    (later ? ` 나머지 ${later}개는 기본값으로 정리해 아래 확인 필요에 모았습니다.` : "");
+  document.getElementById("cards").replaceChildren(...qs.map(card));
+  document.getElementById("ask-error").textContent = "";
+}
+
+document.getElementById("ask-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const answers = {};
+  for (const q of current.questions.filter((x) => x.status === "open" || shown.has(x.id))) {
+    if (q.free_text) {
+      const v = ev.target.querySelector(`input[name="${q.id}"]`).value.trim();
+      if (v) answers[q.id] = v;
+    } else {
+      const r = ev.target.querySelector(`input[name="${q.id}"]:checked`);
+      if (r) answers[q.id] = r.value;
+    }
+  }
+  await sendAnswers({ answers });
+});
+document.getElementById("ask-default").addEventListener("click", () => sendAnswers({ all_default: true }));
+
+async function sendAnswers(body) {
+  const err = document.getElementById("ask-error");
+  if (body.answers && !Object.keys(body.answers).length) { err.textContent = "답을 하나 이상 고르거나 적어 주세요."; return; }
+  try {
+    await post(`/api/decks/${encodeURIComponent(id)}/answers`, body);
+    shown.clear();
+    document.getElementById("asks").hidden = true;
+    load();
+  } catch (e) {
+    err.textContent = e.message;
+  }
 }
 
 // ───────── 근거 안내 ─────────
@@ -207,7 +293,9 @@ async function load() {
     sheet.replaceChildren(el("p", { text: e.message }), el("p", {}, el("a", { href: "/", text: "처음 화면으로" })));
     return;
   }
+  current = d;
   if (d.status === "running") {
+    document.getElementById("asks").hidden = true;
     renderProgress(d);
     follow();
   } else {

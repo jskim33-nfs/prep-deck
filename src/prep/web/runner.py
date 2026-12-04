@@ -16,7 +16,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from prep.agent.pipeline import run_job
+from prep.agent.checkpoint import apply_answers
+from prep.agent.pipeline import STAGES, run_job
 from prep.client.satsat import SatsatPool
 from prep.deckstore import DeckStore
 from prep.models import JsonModel
@@ -120,8 +121,19 @@ class DeckRunner:
         try:
             if t is None:
                 raise LookupError("틀이 없습니다.")
-            run_job(job, t, model=self.model_factory(), pool=self.pool, user=owner,
-                    progress=progress, save=lambda j: self.store.save(deck_id, j))  # fmt: skip
+            model = self.model_factory()
+            while True:
+                answers = self.store.take_answers(deck_id)
+                if answers:  # 질문 답 → 다시 시작할 단계부터 (영향받은 섹션만 다시 조사)
+                    stage, job.plan = apply_answers(t, job.deck, job.plan, answers, model)
+                    if stage and STAGES.index(stage) < STAGES.index(job.stage):
+                        job.stage = stage  # 이미 지난 단계면 거기서부터 다시
+                    self.store.save(deck_id, job)
+                if job.done:
+                    break
+                run_job(job, t, model=model, pool=self.pool, user=owner, progress=progress,
+                        save=lambda j: self.store.save(deck_id, j))  # fmt: skip
+            self.store.save(deck_id, job, status="done")
             self._emit(deck_id, {"stage": "done", "section": "", "i": 1, "n": 1})
         except Exception as e:  # noqa: BLE001 — 덱 하나가 실패해도 일꾼은 계속
             log.warning("deck %s 실패 (%s)", deck_id[:8], type(e).__name__)

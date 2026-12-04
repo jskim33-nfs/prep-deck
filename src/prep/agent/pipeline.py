@@ -1,8 +1,10 @@
-"""덱 작업(Job): intake → plan → research → compose → verify → done (질문 없이, 1단계).
+"""덱 작업(Job): intake → plan → research → checkpoint → compose → verify → done.
 
 - 단계가 끝날 때마다(조사는 섹션마다) `save(job)`을 불러 암호화 저장 → 서버를 재시작해도
   `job.stage`부터 이어서 한다(ARCHITECTURE 4절). 저장 자체는 `prep.deckstore`.
-- 점검(체크포인트)·외부 자료는 다음 작업. 지금은 갈림 질문 없이 기본값으로 끝까지 간다.
+- 점검(checkpoint)은 질문 카드를 만들고 기본값을 바로 적용한다 → 답을 기다리지 않고 끝까지 간다.
+  답이 오면 `apply_answers`가 다시 시작할 단계(research 또는 compose)를 정하고 영향받은 섹션만 다시.
+- 외부 자료는 다음 작업.
 - "확인 필요"에 모으는 것: 검증 실패 · 등급 확인(ask) · 자료 없는 섹션 · 칸이 비어 막힌 섹션 ·
   샅샅 서버 오류 · 필수 칸 빈 것.
 - 진행 콜백(stage, section, i, n)은 화면 진행 표시(SSE)용. 숫자·key만 넘긴다.
@@ -15,6 +17,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from prep.agent.checkpoint import run_checkpoint, trust_questions
 from prep.agent.compose import compose_section, pick_summary
 from prep.agent.deck import NO_DATA_TEXT, CheckItem, Deck, deck_from_dict, deck_to_dict
 from prep.agent.intake import extract_slots
@@ -27,7 +30,7 @@ from prep.templates import Template
 
 log = logging.getLogger(__name__)
 
-STAGES = ("intake", "plan", "research", "compose", "verify", "done")
+STAGES = ("intake", "plan", "research", "checkpoint", "compose", "verify", "done")
 Save = Callable[["Job"], None]
 
 _ERROR_TEXT = {
@@ -68,8 +71,8 @@ class Job:
         return cls(deck_from_dict(raw["deck"]), raw["stage"], plan)
 
 
-def new_job(t: Template, overview: str) -> Job:
-    return Job(Deck(t.name, t.title, overview.strip(), {}, []))
+def new_job(t: Template, overview: str, *, ask: bool = True) -> Job:
+    return Job(Deck(t.name, t.title, overview.strip(), {}, [], ask=ask))
 
 
 def run_job(
@@ -98,11 +101,15 @@ def run_job(
             job.plan = make_plan(t, deck.overview, deck.slots, model)
         elif stage == "research":
             _research(job, pool, user, progress, save)
+        elif stage == "checkpoint":
+            progress("checkpoint", "", 0, 1)
+            run_checkpoint(t, deck, job.plan, model)
         elif stage == "compose":
             _compose(t, deck, model, progress)
         elif stage == "verify":
             progress("verify", "", 0, 1)
-            verify_deck(t, deck, pool, user=user)
+            held = verify_deck(t, deck, pool, user=user)
+            trust_questions(t, deck, held)
             deck.summary = pick_summary(t, deck, model)
             _collect_checks(t, deck)
         # 재시작한 단계는 이어서 한 시간만 더해진다
@@ -130,16 +137,20 @@ def _research(job: Job, pool: SatsatPool, user: str, progress: Progress, save: S
             deck.sections.append(sec)
             save(job)
         done += len(sp.queries)
+    order = {sp.key: i for i, sp in enumerate(plan.sections)}  # 다시 조사한 섹션을 제자리로
+    deck.sections.sort(key=lambda s: order.get(s.key, len(order)))
     progress("research", "", total, total)
 
 
 def _compose(t: Template, deck: Deck, model: JsonModel | None, progress: Progress) -> None:
+    deck.check = []  # 확인 필요는 작성·검증마다 새로 모은다 (답을 반영해 다시 만들 때 겹치지 않게)
     internal = [s for s in deck.sections if s.kind == "internal"]
     for i, s in enumerate(internal):
         progress("compose", s.key, i, len(internal))
         compose_section(t, s, model, deck.slots)
-        if s.claims and not s.sentences:
-            why = f"샅샅 답변 {len(s.claims)}문장이 섹션 주제와 맞지 않아 쓰지 않음"
+        n = len([c for c in s.claims if c.id not in s.excluded])
+        if n and not s.sentences:
+            why = f"샅샅 답변 {n}문장이 섹션 주제와 맞지 않아 쓰지 않음"
             deck.check.append(CheckItem("섹션 제외", s.key, s.title, why))
 
 
@@ -157,14 +168,24 @@ def build_deck(
 
 
 def _collect_checks(t: Template, deck: Deck) -> None:
+    asked = {q.slot for q in deck.questions if q.kind == "부족"}
+    for q in deck.questions:
+        if q.status == "defaulted" and not q.same_as:
+            label = next((o.label for o in q.options if o.key == q.default), "")
+            if q.kind == "부족":
+                label = "그 정보 없이 정리"
+            why = f"기본값({label})으로 정리함 — 답하면 다시 정리합니다"
+            deck.check.append(CheckItem("기본값 적용", q.section, q.prompt, why))
     for key in deck.missing_required:
+        if key in asked:
+            continue
         why = "개요에 없음 — 기본값(칸 없이) 진행"
         deck.check.append(CheckItem("정보 부족", "", t.slot(key).label, why))
     for s in deck.sections:
         for server, kind in s.errors.items():
             why = f"{server}: {_ERROR_TEXT.get(kind, kind)}"
             deck.check.append(CheckItem("서버 오류", s.key, s.title, why))
-        if s.status == "blocked":
+        if s.status == "blocked" and not set(s.blocked_by) & asked:
             labels = ", ".join(t.slot(k).label for k in s.blocked_by)
             why = f"{labels} 정보가 없어 조사하지 않음"
             deck.check.append(CheckItem("정보 부족", s.key, s.title, why))

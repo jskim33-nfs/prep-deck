@@ -73,7 +73,8 @@ document.getElementById("new-deck").addEventListener("submit", async (ev) => {
   if (overview.length < 4) { err.textContent = "사건 개요를 한 줄 이상 적어 주세요."; return; }
   btn.disabled = true;
   try {
-    const { id } = await post("/api/decks", { template: t.name, overview });
+    const ask = !document.getElementById("no-ask").checked;
+    const { id } = await post("/api/decks", { template: t.name, overview, ask });
     location.href = `/deck?id=${encodeURIComponent(id)}`;
   } catch (e) {
     err.textContent = e.message;

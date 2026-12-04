@@ -159,7 +159,7 @@ def test_full_deck_with_tiers_checks_and_sources() -> None:
     # 모든 문장에 근거
     assert all(x.evidence_ids for x in deck.all_sentences)
     assert ("research", "hypotheses") in progress and progress[-1][0] == "done"
-    assert set(deck.timings) == {"intake", "plan", "research", "compose", "verify"}
+    assert set(deck.timings) == {"intake", "plan", "research", "checkpoint", "compose", "verify"}
 
 
 def test_only_loopback_satsat_calls_and_logs_clean(caplog: pytest.LogCaptureFixture) -> None:
@@ -196,20 +196,23 @@ def test_model_down_still_builds_deck_from_satsat_sentences() -> None:
     deck = build_deck(FIRE, OV, model=RuleModel(fail=True), pool=pool(fake), user="kim")
     # 칸을 못 뽑아 제품 질문이 막혔다 → 정보 부족으로 남고, 남은 질문으로 끝까지
     assert deck.missing_required == ["place"]
-    assert any(i.kind == "정보 부족" for i in deck.check)
+    q = next(q for q in deck.questions if q.kind == "부족" and q.slot == "place")
+    assert q.status == "open" and q.priority == 0
     assert all(x.verified and x.evidence_ids for x in deck.all_sentences)
 
 
 @pytest.mark.parametrize(
-    ("policy", "in_deck", "check_kind"),
-    [("exclude", False, None), ("ask", False, "등급 확인"), ("include", True, None)],
+    ("policy", "in_deck", "trust_q"),
+    [("exclude", False, False), ("ask", False, True), ("include", True, False)],
 )
-def test_r2_policy(policy: str, in_deck: bool, check_kind: str | None) -> None:
+def test_r2_policy(policy: str, in_deck: bool, trust_q: bool) -> None:
     t = dataclasses.replace(FIRE, policy={**FIRE.policy, "R2": policy})
     deck = build_deck(t, OV, model=RuleModel(), pool=pool(FakeSatsat()), user="kim")
     assert bool(deck.section("cases").sentences) is in_deck
-    kinds = {i.kind for i in deck.check if i.section == "cases"}
-    assert (check_kind in kinds) if check_kind else ("등급 확인" not in kinds)
+    qs = [q for q in deck.questions if q.kind == "신뢰"]
+    assert bool(qs) is trust_q
+    if trust_q:  # 기본: 넣지 않음
+        assert qs[0].item == "R2" and qs[0].default == "exclude" and qs[0].answer == "exclude"
 
 
 def test_compose_gets_slot_topic_not_overview() -> None:

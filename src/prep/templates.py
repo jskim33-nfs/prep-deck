@@ -61,6 +61,8 @@ class Section:
     queries: tuple[str, ...] = ()  # 하위 질문 틀 (`{칸}` 채움). live 섹션은 비움
     satsat: tuple[str, ...] = ()  # 이 섹션만 부를 샅샅 서버 (비우면 틀 전체 설정)
     note: str = ""  # 작성 단계에 줄 섹션 설명 (무엇을 모으는지)
+    # 점검 단계가 '대상 갈림'(다른 모델·지역 등)을 묻는가. 원래 여러 사건을 모으는 섹션은 false
+    target_split: bool = True
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -179,6 +181,7 @@ def _build(raw: dict, fname: str) -> Template:
                 queries=tuple(str(q) for q in s.get("queries") or []),
                 satsat=tuple(str(x) for x in s.get("satsat") or []),
                 note=str(s.get("note", "")),
+                target_split=bool(s.get("target_split", True)),
             )
             for s in need(raw, "sections", "최상위")
         )

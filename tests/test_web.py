@@ -193,3 +193,71 @@ def test_static_pages_have_no_external_resources() -> None:
         ), f.name
         if f.suffix == ".js":
             assert "innerHTML" not in text, f.name  # 자료 글은 textContent로만
+
+
+class NoProduct(RuleModel):
+    def generate_json(self, system: str, user: str, schema: dict) -> dict:
+        if "place" in schema["properties"]:
+            from test_deck_flow import SLOTS
+
+            return {**SLOTS, "product": ""}
+        return super().generate_json(system, user, schema)
+
+
+def test_question_cards_answer_and_all_default(ctx: PrepContext) -> None:
+    ctx.runner.model_factory = NoProduct
+    c = client(ctx, "kim")
+    did = make_deck(ctx, c)
+    d = c.get(f"/api/decks/{did}").json()
+    q = next(q for q in d["questions"] if q["kind"] == "부족")
+    assert q["status"] == "open" and q["free_text"] and d["ask"] is True
+    # 다른 사람은 답할 수 없다
+    lee = client(ctx, "lee")
+    r = lee.post(f"/api/decks/{did}/answers", json={"answers": {q["id"]: "x"}}, headers=H)
+    assert r.status_code == 404
+    # 답 → 일꾼이 다시 만든다
+    r = c.post(f"/api/decks/{did}/answers", json={"answers": {q["id"]: "김치냉장고"}}, headers=H)
+    assert r.status_code == 200 and c.get(f"/api/decks/{did}").json()["status"] == "running"
+    ctx.runner.run_one(did, "kim")
+    d = c.get(f"/api/decks/{did}").json()
+    assert d["status"] == "done"
+    q2 = next(x for x in d["questions"] if x["id"] == q["id"])
+    assert q2["status"] == "answered" and q2["answer"] == "김치냉장고"
+    assert any(h["by"] == "사용자 선택" and "김치냉장고" in h["text"] for h in d["history"])
+    recall = next(s for s in d["sections"] if s["key"] == "recall")
+    assert recall["status"] != "blocked"
+    rows = ctx.conn.execute(
+        "SELECT target FROM audit_log WHERE action='answer_question'"
+    ).fetchall()
+    assert rows == [(f"{did}:부족",)]  # 답 내용은 남기지 않음
+    # 남은 질문(지역)은 모두 기본값으로 → 그다음엔 답할 질문이 없어 400
+    r = c.post(f"/api/decks/{did}/answers", json={"all_default": True}, headers=H)
+    assert r.status_code == 200
+    ctx.runner.run_one(did, "kim")
+    r = c.post(f"/api/decks/{did}/answers", json={"all_default": True}, headers=H)
+    assert r.status_code == 400
+
+
+def test_no_ask_mode_puts_questions_in_check(ctx: PrepContext) -> None:
+    ctx.runner.model_factory = NoProduct
+    c = client(ctx, "kim")
+    r = c.post("/api/decks", json={"template": "fire-briefing", "overview": OV, "ask": False},
+               headers=H)  # fmt: skip
+    did = r.json()["id"]
+    ctx.runner.run_one(did, "kim")
+    d = c.get(f"/api/decks/{did}").json()
+    assert d["ask"] is False and d["questions"]
+    assert all(q["status"] == "defaulted" for q in d["questions"])
+    assert any(x["kind"] == "기본값 적용" for x in d["check"])
+
+
+def test_all_default_closes_open_questions(ctx: PrepContext) -> None:
+    ctx.runner.model_factory = NoProduct
+    c = client(ctx, "kim")
+    did = make_deck(ctx, c)
+    r = c.post(f"/api/decks/{did}/answers", json={"all_default": True}, headers=H)
+    assert r.status_code == 200
+    ctx.runner.run_one(did, "kim")
+    d = c.get(f"/api/decks/{did}").json()
+    assert all(q["status"] == "defaulted" for q in d["questions"])
+    assert any(x["kind"] == "기본값 적용" for x in d["check"])
