@@ -16,7 +16,7 @@
 - 최초 설정: `.venv\Scripts\python -m prep.cli key init`(PREP 키, 샅샅 키와 별개) → `key backup --out <PC 밖>` → `user add <이름>`
 - 테스트: `.venv\Scripts\python -m pytest` ← 기능을 끝내면 반드시 실행
 - 린트/포맷: `.venv\Scripts\ruff check . && .venv\Scripts\ruff format .`
-- 서버: `.venv\Scripts\uvicorn prep.web.app:app` (기본 포트 8002, 루프백)
+- 서버: `.venv\Scripts\python -m prep.cli serve` (루프백 127.0.0.1, `PREP_PORT` 기본 8002)
 - 설정: `.env.example` 참고(저장소 `.env`를 읽음), `PREP_DATA_DIR`는 저장소 밖 새 폴더(샅샅 데이터 폴더면 거부)
 
 ## 기술 규칙
