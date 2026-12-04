@@ -83,11 +83,11 @@
 
 | 키 | 가입·발급 | 활용 신청할 데이터 | `.env` 이름 |
 |---|---|---|---|
-| 공공데이터포털 인증키 | https://www.data.go.kr (회원가입 → 마이페이지 → 일반 인증키) | 기상특보 https://www.data.go.kr/data/15000415/openapi.do · 정책뉴스 https://www.data.go.kr/data/15095335/openapi.do | `PREP_DATA_GO_KR_KEY` |
+| 공공데이터포털 인증키 | https://www.data.go.kr 회원가입 → 아래 데이터 페이지에서 **[활용신청]**(신청해야 키가 생김) → 마이페이지 → 데이터 활용 → Open API → 활용신청 현황 → 상세보기 → 서비스정보의 일반 인증키(Decoding을 `.env`에) | 기상특보 https://www.data.go.kr/data/15000415/openapi.do · 정책뉴스 https://www.data.go.kr/data/15095335/openapi.do | `PREP_DATA_GO_KR_KEY` |
 | 안전데이터포털 인증키 | https://www.safetydata.go.kr (회원가입 → 오픈API 활용 신청) | 긴급재난문자 https://www.safetydata.go.kr/disaster-data/view?dataSn=228 | `PREP_SAFETYDATA_KEY` |
 | 네이버 클라우드 NAVER API HUB | 가입 https://www.ncloud.com → 콘솔 https://console.ncloud.com → NAVER API HUB 이용 신청 → Application 등록(검색 API) → 인증 정보 | 상품 안내 https://www.ncloud.com/product/applicationService/NAVERAPIHUB · 사용 가이드 https://guide.ncloud-docs.com/docs/apihub-overview | `PREP_NAVER_CLIENT_ID` · `PREP_NAVER_CLIENT_SECRET` |
 
-- 공공데이터포털은 활용 신청이 승인돼야 키가 동작한다(자동 승인이라도 반영까지 시간이 걸릴 수 있음).
+- 공공데이터포털은 활용 신청이 승인돼야 키가 보이고 동작한다(자동승인 / 심의승인 보통 2~3일). 키는 1인 1개라 여러 데이터에 같은 키를 쓴다.
 - 키를 넣는 것만으로는 외부 연결이 생기지 않는다 — `PREP_EXTERNAL_SOURCES` 허용 목록에 출처 이름을 넣어야 커넥터가 동작한다.
 
 ## 5. 출처 이름 (설정 `PREP_EXTERNAL_SOURCES`에 쓸 커넥터 이름 제안)
