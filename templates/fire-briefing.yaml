@@ -1,6 +1,6 @@
 # 화재 감식 전 유관기관 브리핑 (PRD 3절 시나리오 1)
 name: fire-briefing
-title: 화재 감식 전 브리핑
+title: 현장 감식 전 브리핑
 description: 감식 전에 확인할 발화 가설·볼 것, 유사 감정 사례, 제품 리콜, 관련 행정 자료를 근거와 함께 모은다.
 satsat: [fire, admin]            # 부를 샅샅 서버 (설정 PREP_SATSAT의 이름)
 

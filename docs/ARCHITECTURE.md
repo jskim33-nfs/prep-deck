@@ -140,7 +140,7 @@ AuditLog     ts, user, action(login|deck|answer_question|external_query|export),
 
 ```yaml
 name: fire-briefing              # 파일 이름과 같게
-title: 화재 감식 전 브리핑
+title: 현장 감식 전 브리핑
 satsat: [fire, admin]            # 부를 샅샅 서버 (PREP_SATSAT의 이름)
 slots:                           # 개요에서 뽑을 칸. public만 외부 질의어 재료
   - {key: place, label: 장소 유형, required: true, public: true}

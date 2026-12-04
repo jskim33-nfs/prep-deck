@@ -19,9 +19,11 @@
       <legend>무슨 회의인가요?</legend>
       <div id="kinds" class="kinds"></div>
     </fieldset>
-    <label class="field-label" for="overview">사건 개요</label>
-    <textarea id="overview" maxlength="1000" required placeholder="한두 줄로 적어 주세요"></textarea>
-    <p id="example" class="hint"></p>
+    <div class="overview-box">
+      <label class="field-label" for="overview">사건 개요 <span>무엇이, 어디서, 어떻게 — 한두 줄이면 됩니다</span></label>
+      <textarea id="overview" maxlength="1000" required placeholder="한두 줄로 적어 주세요"></textarea>
+      <p id="example" class="hint"></p>
+    </div>
     <p id="ext-note" class="ext-note" hidden></p>
     <label class="check-opt"><input type="checkbox" id="no-ask"> 묻지 말고 진행 <span>— 자료가 갈리는 곳은 기본값으로 정리하고 끝에 모아 둡니다</span></label>
     <button id="make" class="btn" type="submit">자료 만들기</button>
