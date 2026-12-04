@@ -230,7 +230,7 @@ function renderDeck(d) {
           el("span", { class: "src", text: ` ${e.page}쪽 · ${SERVER[e.server] || e.server}${e.ai_read ? " · AI 판독" : ""}` })))))
     : el("p", { class: "none", text: "본문에 쓴 근거가 없습니다." })));
 
-  sheet.replaceChildren(...parts.filter(Boolean));
+  sheet.replaceChildren(...parts.flat().filter(Boolean)); // decided()는 문단 배열을 돌려준다
   renderAsks(d);
   document.getElementById("tools-panel").hidden = false;
   document.title = `PREP — ${d.template_title}`;
