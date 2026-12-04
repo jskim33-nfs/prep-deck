@@ -1,14 +1,14 @@
 /* PREP 웹 화면 — 샅샅 계열(밝은 회청 바탕·근거 형광펜 노랑·맑은 고딕)에 무게감 있는 로열 블루.
    로열 블루 상단 띠 + 노란 타일 로고(문서·체크), 같은 파랑 계열로 행동·번호,
-   구획마다 옅은 색 띠(요약 파랑·확인 필요 빨강·외부 청록). 덱 본문은 바탕체 보고서 한 장. */
+   파랑은 구조·동작, 형광펜 노랑은 강조·선택(요약·고른 카드), 확인 필요 빨강·외부 청록. 덱 본문은 바탕체 보고서 한 장. */
 :root {
-  --desk: #eef2f7;
+  --desk: #eceef2;
   --surface: #ffffff;
   --paper: #ffffff;
   --ink: #172233;
   --muted: #556174;
   --line: #d3dbe6;
-  --line-soft: #e6ebf2;
+  --line-soft: #e7e9ee;
   --top: #183aba;
   --top-ink: #dbe4ff;
   --action: #1e4ad4;
@@ -16,7 +16,7 @@
   --action-soft: #e8eeff;
   --mark: #ffd84a;
   --mark-ink: #3b2e00;
-  --mark-soft: #fff3c2;
+  --mark-soft: #fff5c9;
   --warn: #b23a24;
   --warn-soft: #fcece7;
   --live: #1f7a7f;
@@ -29,7 +29,7 @@
   --doc: "Batang", "바탕", "AppleMyungjo", "Noto Serif KR", "Nanum Myeongjo", serif;
   font-family: var(--ui);
   color: var(--ink);
-  background: var(--desk);
+  background: var(--desk) radial-gradient(circle, rgba(24, 58, 186, .09) 1px, transparent 1.3px) 0 0 / 18px 18px; /* 브리핑 책상 점 격자 */
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -49,7 +49,7 @@ a:hover { text-decoration: underline; }
 .brand:hover { text-decoration: none; }
 .brand img { width: 34px; height: 34px; display: block; }
 .brand .word { font-family: "Segoe UI Variable Display", "Segoe UI", var(--ui); font-size: 22px; font-weight: 900; letter-spacing: -0.03em; line-height: 1; color: #fff; display: inline-block; }
-.brand .word::after { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--mark); margin-left: 3px; border-radius: 1px; } /* 노란 네모 점 */
+.brand .word::after { content: ""; display: inline-block; width: 5px; height: 5px; background: var(--mark); margin-left: 2px; border-radius: 1px; } /* 노란 네모 점 */
 .brand .name { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .brand .expand { font-family: "Segoe UI", var(--ui); font-size: 10.5px; font-weight: 500; letter-spacing: 0.01em; line-height: 1; color: var(--top-ink); white-space: nowrap; } /* 줄임말 풀이 — 머리글자만 노랑 */
 .brand .expand b { color: var(--mark); font-weight: 800; }
@@ -98,7 +98,7 @@ legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
 .kind input { position: absolute; left: 15px; top: 17px; accent-color: var(--action); width: 16px; height: 16px; margin: 0; }
 .kind b { display: block; font-size: 15px; }
 .kind span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-.kind:has(input:checked) { border-color: var(--action); background: var(--action-soft); box-shadow: inset 0 0 0 1px var(--action); }
+.kind:has(input:checked) { border-color: var(--action); background: var(--mark-soft); box-shadow: inset 0 0 0 1px var(--action); }
 .kind:has(input:focus-visible) { outline: 2px solid var(--action); outline-offset: 2px; }
 .field-label { display: block; font-weight: 700; margin-bottom: 8px; }
 textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; border: 1px solid #b9c2cd; border-radius: var(--r-md); background: var(--surface); resize: vertical; line-height: 1.6; transition: border-color .12s, box-shadow .12s; }
@@ -108,7 +108,7 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .decks { list-style: none; padding: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .decks li + li { border-top: 1px solid var(--line-soft); }
 .decks a { display: grid; grid-template-columns: 7.5em 1fr auto; gap: 12px; align-items: baseline; padding: 10px 14px; color: var(--ink); }
-.decks a:hover { background: var(--action-soft); text-decoration: none; }
+.decks a:hover { background: var(--mark-soft); text-decoration: none; }
 .decks time { color: var(--muted); font-size: 12.5px; }
 .decks .ov { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .decks .ov small { color: var(--muted); margin-right: 6px; }
@@ -122,11 +122,11 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .sheet { background: var(--paper); border: 1px solid var(--line-soft); border-radius: 2px; box-shadow: var(--shadow); padding: 48px 56px 60px; min-height: 60vh; }
 .doc { font-family: var(--doc); font-size: 15.5px; line-height: 1.85; }
 .doc-head { border-bottom: 3px solid var(--top); padding-bottom: 16px; margin-bottom: 26px; }
-.doc-kind { font-family: var(--ui); font-size: 12px; font-weight: 700; color: var(--action); background: var(--action-soft); display: inline-block; border-radius: var(--r-sm); padding: 2px 8px; margin: 0 0 8px; }
+.doc-kind { font-family: var(--ui); font-size: 12px; font-weight: 700; color: #fff; background: var(--top); display: inline-block; border-radius: var(--r-sm); padding: 2px 8px; margin: 0 0 8px; }
 .doc-title { font-family: var(--ui); font-size: 23px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.35; margin: 0; }
 .doc-meta { font-family: var(--ui); font-size: 12.5px; color: var(--muted); margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .slots { font-family: var(--ui); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
-.slots li { background: var(--action-soft); color: var(--ink); border-radius: var(--r-sm); padding: 2px 8px; }
+.slots li { background: var(--surface); border: 1px solid var(--line); color: var(--ink); border-radius: var(--r-sm); padding: 2px 8px; }
 .slots b { font-weight: 400; color: var(--muted); margin-right: 4px; }
 
 .doc h2 { font-family: var(--ui); font-size: 17px; font-weight: 800; margin: 34px 0 10px; display: flex; gap: 10px; align-items: baseline; }
@@ -136,7 +136,7 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .doc .item::before { content: "○"; position: absolute; left: 0; top: 3px; }
 .summary .item::before { content: "□"; }
 /* 핵심 요약: 옅은 파랑 띠 */
-.doc ul.summary { background: var(--action-soft); border-left: 3px solid var(--action); border-radius: 0 var(--r-sm) var(--r-sm) 0; padding: 10px 14px 10px 12px; }
+.doc ul.summary { background: var(--mark-soft); border-left: 3px solid var(--top); border-radius: 0 var(--r-sm) var(--r-sm) 0; padding: 10px 14px 10px 12px; }
 .doc ul.summary .item.quote { box-shadow: none; margin-left: 0; padding-left: 1.5em; } /* 요약은 이미 띠 안 — 인용 줄 생략 */
 .doc ul.summary .item.quote::before { left: 0; }
 /* 원문 그대로 인용: 남청 세로줄 */
@@ -205,10 +205,10 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .card { border: 0; box-shadow: inset 0 1px 0 var(--line-soft); padding: 14px 0 6px; } /* fieldset 테두리는 legend 자리가 끊기므로 그림자로 */
 .card legend { float: left; width: 100%; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-weight: 700; font-size: 14.5px; margin: 0 0 8px; }
 .card legend + * { clear: both; }
-.card .kind-tag { font-size: 11.5px; font-weight: 700; color: var(--action); background: var(--action-soft); border-radius: var(--r-sm); padding: 1px 6px; }
+.card .kind-tag { font-size: 11.5px; font-weight: 700; color: #fff; background: var(--top); border-radius: var(--r-sm); padding: 1px 6px; }
 .card .where { font-weight: 400; font-size: 12.5px; color: var(--muted); }
 .opt { display: grid; grid-template-columns: 20px 1fr; gap: 2px 6px; padding: 7px 8px; border-radius: var(--r-md); cursor: pointer; }
-.opt:hover { background: var(--action-soft); }
+.opt:hover { background: var(--mark-soft); }
 .opt input { margin: 3px 0 0; accent-color: var(--action); }
 .opt .lbl { font-weight: 700; }
 .opt .dflt { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
