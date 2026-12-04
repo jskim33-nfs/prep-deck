@@ -46,9 +46,13 @@
     <div class="panel no-print" id="tools-panel" hidden>
       <h3>이 자료로</h3>
       <div class="tools">
-        <button class="btn quiet" id="print" type="button">인쇄·PDF로 저장</button>
+        <button class="btn" id="dl-hwp" type="button">한글(HWP) 내려받기</button>
+        <button class="btn quiet" id="dl-pdf" type="button">PDF 내려받기</button>
+        <button class="btn quiet" id="print" type="button">화면 인쇄</button>
         <button class="btn quiet" id="delete" type="button">자료 지우기</button>
       </div>
+      <p class="note">내려받은 문서는 출처가 각주로 따라갑니다. 뉴스 검색 결과는 제목·원문 링크만 넣습니다.</p>
+      <p class="error" id="dl-error" role="alert"></p>
       <p class="note" id="timing"></p>
     </div>
   </aside>

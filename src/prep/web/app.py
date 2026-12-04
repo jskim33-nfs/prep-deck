@@ -6,7 +6,8 @@
 - 세션 쿠키 HttpOnly·Secure·SameSite=Strict. 상태를 바꾸는 요청은 X-Prep 머리글 필수(CSRF).
 - 덱은 만든 사람만: 남의 덱은 404(있는지도 알리지 않음).
 - API 문서 끔, 응답 캐시 금지, CSP는 같은 출처만(외부 CDN 없음).
-- 감사 로그: 로그인·덱 만들기·덱 지우기 (덱 ID만). 애플리케이션 로그에 개요·문장 금지.
+- 감사 로그: 로그인·덱 만들기·덱 지우기·질문 답·외부 검색·내보내기
+  (덱 ID·종류만, 외부 검색은 보낸 낱말). 애플리케이션 로그에 개요·문장 금지.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from satsat.security import auth
 from satsat.store.storage import Storage
+from satsat.store.workdir import WorkdirError
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
 from prep.agent.deck import NO_DATA_TEXT, Deck, Question
@@ -43,6 +45,8 @@ from prep.agent.pipeline import new_job
 from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
+from prep.export.doc import build_export
+from prep.export.hwp import Exporter, ExportUnavailable
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
@@ -56,7 +60,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE = "prep_session"
 CSRF_HEADER = "x-prep"
 PUBLIC_PATHS = {"/login", "/api/login"}
-RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30}
+RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30, "deck_export": 10}
+EXPORT_TYPES = {"hwp": "application/x-hwp", "pdf": "application/pdf"}
+NO_EXPORT = "이 서버에서 한글(HWP)·PDF를 만들 수 없습니다. 화면의 인쇄로 PDF를 저장하세요."
 MAX_OVERVIEW = 1000
 SSE_WAIT = 15.0
 PURGE_EVERY = 6 * 3600
@@ -97,6 +103,7 @@ class PrepContext:
     lock: threading.RLock = field(default_factory=threading.RLock)
     limiter: auth.RateLimiter = field(default_factory=lambda: auth.RateLimiter(RATE_LIMITS))
     start_worker: bool = True
+    exporter: Exporter | None = None  # 한글 자동화 (없으면 화면 인쇄만)
 
 
 class LoginBody(BaseModel):
@@ -448,6 +455,35 @@ def create_app(ctx: PrepContext) -> FastAPI:
         ctx.runner.submit(deck_id, user)
         return {"ok": True, "count": len(answers)}
 
+    @app.get("/api/decks/{deck_id}/export/{fmt}")
+    def api_deck_export(deck_id: str, fmt: str, request: Request) -> Response:
+        """HWP·PDF 내려받기 (출처는 각주). 메모리에서 바로 내려 준다. 다 만들어진 덱만."""
+        if fmt not in EXPORT_TYPES:
+            raise HTTPException(404, "없는 형식입니다.")
+        limit(request, "deck_export")
+        user = user_of(request)
+        job = ctx.store.get(own_deck_id(deck_id), user)
+        meta = ctx.store.info(deck_id, user)
+        if job is None or meta is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        if meta["status"] != "done":
+            raise HTTPException(409, "자료를 다 만든 뒤에 내려받을 수 있습니다.")
+        if ctx.exporter is None:
+            raise HTTPException(503, NO_EXPORT)
+        doc = build_export(job.deck, ctx.templates.get(job.deck.template),
+                           created_at=meta["created_at"])  # fmt: skip
+        try:
+            hwp, pdf = ctx.exporter.render(doc)
+        except (ExportUnavailable, WorkdirError) as e:
+            log.warning("내보내기 실패 (%s)", type(e).__name__)
+            raise HTTPException(503, NO_EXPORT) from e
+        audit(request, "export", f"{deck_id}:{fmt}")
+        body = hwp if fmt == "hwp" else pdf
+        stamp = (meta["created_at"] or "")[:10].replace("-", "")
+        name = f"PREP-{stamp}-{deck_id[:6]}.{fmt}"
+        disp = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return Response(body, media_type=EXPORT_TYPES[fmt], headers=disp)
+
     @app.delete("/api/decks/{deck_id}")
     def api_deck_delete(deck_id: str, request: Request) -> dict:
         if not ctx.store.delete(own_deck_id(deck_id), user_of(request)):
@@ -518,7 +554,8 @@ def build_context(settings: Settings, storage: Storage | None = None) -> PrepCon
     sources = ExternalSources(settings.external_sources, settings.external_keys, local=local)
     runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool,
                         sources=sources, audit=audit)  # fmt: skip
-    return PrepContext(settings, conn, store, templates, runner, lock=lock)
+    return PrepContext(settings, conn, store, templates, runner, lock=lock,
+                       exporter=Exporter(storage.workdir))  # fmt: skip
 
 
 _app: FastAPI | None = None

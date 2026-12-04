@@ -342,6 +342,39 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && !document.getElementById("ev-panel").hidden) document.getElementById("ev-close").click();
 });
 document.getElementById("print").addEventListener("click", () => window.print());
+
+// 내려받기: 받은 파일을 메모리(blob)에서 바로 저장 — 실패하면 이유를 보여 준다
+async function download(fmt, btn) {
+  const err = document.getElementById("dl-error");
+  err.textContent = "";
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "만드는 중…";
+  try {
+    const res = await fetch(`/api/decks/${encodeURIComponent(id)}/export/${fmt}`, { credentials: "same-origin" });
+    if (res.status === 401) { location.href = "/login"; return; }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(typeof body.detail === "string" ? body.detail : "내려받지 못했습니다.");
+    }
+    const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
+    const url = URL.createObjectURL(await res.blob());
+    const a = el("a", { href: url, download: name ? name[1] : `PREP.${fmt}` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    err.textContent = e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+for (const fmt of ["hwp", "pdf"]) {
+  const btn = document.getElementById(`dl-${fmt}`);
+  btn.addEventListener("click", () => download(fmt, btn));
+}
 document.getElementById("delete").addEventListener("click", async () => {
   if (!confirm("이 자료를 지울까요? 지우면 되돌릴 수 없습니다.")) return;
   await post(`/api/decks/${encodeURIComponent(id)}`, undefined, "DELETE");
