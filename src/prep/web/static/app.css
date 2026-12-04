@@ -120,6 +120,15 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .doc .item.r2 .t { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
 .tag { font-family: var(--ui); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 5px; margin-left: 4px; white-space: nowrap; vertical-align: 2px; }
 .none { font-family: var(--ui); color: var(--muted); font-size: 14px; margin: 4px 0; }
+/* 다듬기: 문장 끝의 작은 단추 — 평소엔 흐리게, 문장에 올리거나 초점이 오면 또렷하게 */
+.stools { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: 1px; opacity: 0.35; transition: opacity 0.12s; }
+.doc .item:hover .stools, .stools:focus-within { opacity: 1; }
+.tool { font-family: var(--ui); font-size: 11px; line-height: 1; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 2px 5px; cursor: pointer; }
+.tool:hover { color: var(--action); border-color: var(--action); }
+.tool:disabled { display: none; }
+.sec-tools { font-family: var(--ui); font-size: 12.5px; color: var(--muted); margin: -4px 0 8px; }
+@media (prefers-reduced-motion: reduce) { .stools { transition: none; } }
+@media (hover: none) { .stools { opacity: 1; } }
 /* 예상 질문과 답: 질문은 UI 글꼴로 굵게(묻는 말, 근거 없음), 답은 본문처럼 */
 .doc dl.qa { margin: 0; }
 .doc .qa dt { font-family: var(--ui); font-weight: 700; font-size: 15px; margin: 14px 0 4px; display: flex; gap: 8px; align-items: baseline; }

@@ -179,6 +179,33 @@ class DeckStore:
             self._conn.commit()
         return True
 
+    def edit_done(self, deck_id: str, owner: str, fn: Callable[[Job], None]) -> str:
+        """다 만든 덱을 사람이 다듬기(문장 빼기·순서). 읽기·확인·저장을 한 잠금 안에서 —
+        일꾼이 같은 덱을 다시 만드는 중이면 고치지 않는다. 결과: ok · missing · busy."""
+        if not DECK_ID_RE.match(deck_id):
+            return "missing"
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT state, status FROM decks WHERE id=? AND owner=? AND expires_at>?",
+                (deck_id, owner, _iso(self._now())),
+            ).fetchone()
+            if row is None:
+                return "missing"
+            pending = self._conn.execute(
+                "SELECT 1 FROM deck_answers WHERE deck_id=? LIMIT 1", (deck_id,)
+            ).fetchone()
+            if row[1] != "done" or pending:
+                return "busy"
+            job = Job.from_dict(json.loads(row[0]))
+            fn(job)  # 잘못된 편집이면 예외 → 저장하지 않음
+            self._conn.execute(
+                "UPDATE decks SET state=?, updated_at=? WHERE id=?",
+                (json.dumps(job.to_dict(), ensure_ascii=False), _iso(self._now()), deck_id),
+            )
+            self._step(deck_id, "edit", "done")
+            self._conn.commit()
+        return "ok"
+
     def take_answers(self, deck_id: str) -> dict[str, str]:
         """쌓인 답을 꺼내고 지운다 (같은 질문은 마지막 답)."""
         with self._lock:

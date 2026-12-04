@@ -101,12 +101,57 @@ function chip(eid) {
   });
 }
 
-function sentence(x) {
+function sentence(x, tools = null) {
   const cls = ["item", x.kind === "quote" ? "quote" : "", x.tier === "R2" ? "r2" : ""].join(" ").trim();
   return el("li", { class: cls },
     el("span", { class: "t", text: x.text }),
     x.marked ? el("span", { class: "tag", text: "AI 판독", title: "스캔 이미지에서 AI가 읽은 글자에 기댄 문장입니다. 원본으로 확인하세요." }) : null,
-    x.evidence.map(chip));
+    x.evidence.map(chip), tools);
+}
+
+// ───────── 다듬기 (다 만든 덱만): 문장 빼기·되돌리기·순서, 섹션 하나 다시 만들기 ─────────
+
+function canEdit(s) { return current && current.status === "done" && s.editable; }
+
+async function edit(body) {
+  try {
+    await post(`/api/decks/${encodeURIComponent(id)}/edit`, body);
+    load();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function move(s, i, step) {
+  const ids = s.sentences.map((x) => x.id);
+  [ids[i], ids[i + step]] = [ids[i + step], ids[i]];
+  edit({ section: s.key, order: ids });
+}
+
+function tools(s, x, i, n) {
+  if (!canEdit(s)) return null;
+  const btn = (text, label, onclick, disabled = false) =>
+    el("button", { class: "tool", type: "button", text, title: label, "aria-label": label, disabled, onclick });
+  return el("span", { class: "stools no-print" },
+    s.qa ? null : btn("↑", "위로 옮기기", () => move(s, i, -1), i === 0),
+    s.qa ? null : btn("↓", "아래로 옮기기", () => move(s, i, 1), i === n - 1),
+    btn("빼기", "이 문장 빼기", () => edit({ section: s.key, remove: [x.id] })));
+}
+
+function sectionTools(s) {
+  if (!canEdit(s)) return null;
+  const rebuild = el("button", { class: "link", type: "button", text: "이 섹션 다시 만들기",
+    onclick: async () => {
+      if (!confirm(`'${s.title}'만 다시 찾아 정리합니다. 다른 섹션은 그대로 둡니다. 뺀 문장과 정한 순서는 같은 문장이면 그대로 따라갑니다.`)) return;
+      try {
+        await post(`/api/decks/${encodeURIComponent(id)}/rebuild`, { section: s.key });
+        load();
+      } catch (e) { alert(e.message); }
+    } });
+  return el("p", { class: "sec-tools no-print" },
+    s.removed ? el("span", {}, `뺀 문장 ${s.removed}개 · `,
+      el("button", { class: "link", type: "button", text: "되돌리기", onclick: () => edit({ section: s.key, restore: true }) }), " · ") : null,
+    rebuild);
 }
 
 // 예상 질문과 답: 질문(묻는 말이라 근거 없음) 아래 근거 달린 답. 답할 근거가 없으면 그대로 밝힌다
@@ -116,7 +161,7 @@ function qaBlock(s) {
   return el("dl", { class: "qa" }, s.qa.map((g) => [
     el("dt", {}, el("span", { class: "qmark", "aria-hidden": "true", text: "문" }), g.question),
     el("dd", {}, g.answers.length
-      ? el("ul", { class: "items" }, g.answers.map(sentence))
+      ? el("ul", { class: "items" }, g.answers.map((x) => sentence(x, tools(s, x, 0, 1))))
       : el("p", { class: "none", text: "자료에서 확인되지 않음 — 회의 전에 답을 준비하세요" })),
   ]).flat());
 }
@@ -145,7 +190,7 @@ function renderDeck(d) {
     el("span", {}, el("span", { class: "tag", text: "AI 판독" }), " 스캔에서 AI가 읽은 글자")));
 
   parts.push(sectionBlock(no++, "핵심 요약", d.summary.length
-    ? el("ul", { class: "items summary" }, d.summary.map(sentence))
+    ? el("ul", { class: "items summary" }, d.summary.map((x) => sentence(x)))
     : el("p", { class: "none", text: "요약할 문장이 없습니다. 아래 확인 필요를 보세요." })));
 
   for (const s of d.sections) {
@@ -155,11 +200,11 @@ function renderDeck(d) {
     } else if (s.qa) {
       body = qaBlock(s);
     } else if (s.sentences.length) {
-      body = el("ul", { class: "items" }, s.sentences.map(sentence));
+      body = el("ul", { class: "items" }, s.sentences.map((x, i) => sentence(x, tools(s, x, i, s.sentences.length))));
     } else {
       body = el("p", { class: "none", text: s.status === "blocked" ? "필요한 정보가 개요에 없어 찾지 않았습니다." : s.empty_text });
     }
-    parts.push(sectionBlock(no++, s.title, body, "", decided(d, s.key)));
+    parts.push(sectionBlock(no++, s.title, body, "", [decided(d, s.key), sectionTools(s)]));
   }
 
   if (d.check.length) {

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from prep.agent.checkpoint import run_checkpoint, trust_questions
 from prep.agent.compose import compose_section, pick_summary
 from prep.agent.deck import NO_DATA_TEXT, CheckItem, Deck, deck_from_dict, deck_to_dict
+from prep.agent.edit import apply_edits
 from prep.agent.external import OnQuery, no_audit, run_external
 from prep.agent.intake import extract_slots
 from prep.agent.plan import Plan, make_plan, make_rephraser, plan_from_dict, plan_to_dict
@@ -127,6 +128,7 @@ def run_job(
             progress("verify", "", 0, 1)
             held = verify_deck(t, deck, pool, user=user)
             trust_questions(t, deck, held)
+            apply_edits(deck)  # 사용자가 뺀 문장·정한 순서는 다시 만들어도 따라간다
             deck.summary = pick_summary(t, deck, model)
             _collect_checks(t, deck)
         # 재시작한 단계는 이어서 한 시간만 더해진다

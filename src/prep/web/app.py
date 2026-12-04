@@ -40,8 +40,9 @@ from satsat.store.workdir import WorkdirError
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
 from prep.agent.deck import NO_DATA_TEXT, Deck, Question
+from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
-from prep.agent.pipeline import new_job
+from prep.agent.pipeline import Job, new_job
 from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
@@ -91,6 +92,8 @@ STAGE_LABELS = {
     "verify": "근거 확인",
 }
 QID_RE = re.compile(r"^Q\d{1,3}$")
+SECTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+SENT_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}-\d{1,3}$")
 
 
 @dataclass
@@ -115,6 +118,19 @@ class DeckBody(BaseModel):
     template: str = Field(min_length=1, max_length=48)
     overview: str = Field(min_length=4, max_length=MAX_OVERVIEW)
     ask: bool = True  # False = "묻지 말고 진행"
+
+
+class EditBody(BaseModel):
+    """다 만든 덱 다듬기: 문장 빼기·되돌리기·순서 (PRD 4.5 P1)."""
+
+    section: str = Field(max_length=32)
+    remove: list[str] = Field(default_factory=list, max_length=50)
+    order: list[str] | None = Field(default=None, max_length=200)
+    restore: bool = False
+
+
+class RebuildBody(BaseModel):
+    section: str = Field(max_length=32)
 
 
 class AnswerBody(BaseModel):
@@ -180,6 +196,8 @@ def deck_view(
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
             "sentences": [sent(x) for x in s.sentences],
             "empty_text": NO_DATA_TEXT if s.kind == "internal" and not s.sentences else "",
+            "editable": editable(t, s.key),
+            "removed": sum(1 for x in deck.removed_sentences if x.section == s.key),
         }  # fmt: skip
         if s.key == QA_KEY:  # 예상 질문은 내용이라 보낸다 (다른 섹션의 하위 질문은 보내지 않음)
             view["qa"] = [{"question": q, "answers": [sent(x) for x in s.sentences if x.qa == q]}
@@ -458,6 +476,48 @@ def create_app(ctx: PrepContext) -> FastAPI:
             audit(request, "answer_question", f"{deck_id}:{known[k].kind}")
         ctx.runner.submit(deck_id, user)
         return {"ok": True, "count": len(answers)}
+
+    @app.post("/api/decks/{deck_id}/edit")
+    def api_deck_edit(deck_id: str, body: EditBody, request: Request) -> dict:
+        """문장 빼기·되돌리기·순서 바꾸기. 다 만든 덱만(다시 만드는 중이면 409)."""
+        limit(request, "deck_answer")
+        user = user_of(request)
+        ids = [*body.remove, *(body.order or [])]
+        if not SECTION_RE.match(body.section) or not all(SENT_RE.match(i) for i in ids):
+            raise HTTPException(400, "잘못된 요청입니다.")
+
+        def change(job: Job) -> None:
+            edit_section(job.deck, ctx.templates.get(job.deck.template), body.section,
+                         remove=body.remove, order=body.order, restore=body.restore)  # fmt: skip
+
+        try:
+            result = ctx.store.edit_done(own_deck_id(deck_id), user, change)
+        except (EditError, StopIteration) as e:
+            raise HTTPException(400, str(e) or "다듬을 수 없는 섹션입니다.") from e
+        if result == "missing":
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        if result == "busy":
+            raise HTTPException(409, "자료를 다시 만드는 중입니다. 끝난 뒤에 다듬어 주세요.")
+        audit(request, "deck_edit", f"{deck_id}:{body.section}")
+        return {"ok": True}
+
+    @app.post("/api/decks/{deck_id}/rebuild")
+    def api_deck_rebuild(deck_id: str, body: RebuildBody, request: Request) -> dict:
+        """섹션 하나만 다시 만들기 — 일꾼이 그 섹션의 계획·조사부터 다시."""
+        limit(request, "deck_answer")
+        user = user_of(request)
+        job = ctx.store.get(own_deck_id(deck_id), user)
+        meta = ctx.store.info(deck_id, user)
+        if job is None or meta is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        if not editable(ctx.templates.get(job.deck.template), body.section):
+            raise HTTPException(400, "다시 만들 수 없는 섹션입니다.")
+        if meta["status"] == "running":
+            raise HTTPException(409, "자료를 만드는 중입니다. 끝난 뒤에 다시 만들어 주세요.")
+        ctx.store.add_answers(deck_id, user, {REBUILD + body.section: "1"})
+        audit(request, "deck_rebuild", f"{deck_id}:{body.section}")
+        ctx.runner.submit(deck_id, user)
+        return {"ok": True}
 
     @app.get("/api/decks/{deck_id}/export/{fmt}")
     def api_deck_export(deck_id: str, fmt: str, request: Request) -> Response:

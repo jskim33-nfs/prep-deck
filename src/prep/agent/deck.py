@@ -173,6 +173,10 @@ class Deck:
     tier_answers: dict[str, str] = field(default_factory=dict)  # 등급 → include|exclude (신뢰 질문)
     external: list[ExternalItem] = field(default_factory=list)
     external_queries: list[ExternalQuery] = field(default_factory=list)
+    # 사용자 다듬기 (PRD 4.5 P1) — 문장 글(띄어쓰기 뺀) 기준이라 다시 만들어도 같은 글이면 따라간다
+    removed: dict[str, list[str]] = field(default_factory=dict)  # 섹션 → 뺀 문장 글
+    order: dict[str, list[str]] = field(default_factory=dict)  # 섹션 → 사용자가 정한 순서
+    removed_sentences: list[Sentence] = field(default_factory=list)  # 되돌리기용
 
     def question(self, qid: str) -> Question | None:
         return next((q for q in self.questions if q.id == qid), None)
@@ -216,7 +220,8 @@ def deck_from_dict(raw: dict) -> Deck:
         )
         for q in raw.get("questions", [])
     ]
-    skip = ("sections", "evidence", "check", "questions", "external", "external_queries")
+    skip = ("sections", "evidence", "check", "questions", "external", "external_queries",
+            "removed_sentences")  # fmt: skip
     return Deck(
         **{k: v for k, v in raw.items() if k not in skip},
         sections=sections,
@@ -225,4 +230,5 @@ def deck_from_dict(raw: dict) -> Deck:
         questions=questions,
         external=[ExternalItem(**x) for x in raw.get("external", [])],
         external_queries=[ExternalQuery(**x) for x in raw.get("external_queries", [])],
+        removed_sentences=[Sentence(**x) for x in raw.get("removed_sentences", [])],
     )

@@ -17,6 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from prep.agent.checkpoint import apply_answers
+from prep.agent.edit import REBUILD, rebuild
 from prep.agent.pipeline import STAGES, run_job
 from prep.client.satsat import SatsatPool
 from prep.deckstore import DeckStore
@@ -135,7 +136,15 @@ class DeckRunner:
             while True:
                 answers = self.store.take_answers(deck_id)
                 if answers:  # 질문 답 → 다시 시작할 단계부터 (영향받은 섹션만 다시 조사)
-                    stage, job.plan = apply_answers(t, job.deck, job.plan, answers, model)
+                    stages: list[str | None] = []
+                    for k in [k for k in answers if k.startswith(REBUILD)]:  # 섹션 다시 만들기
+                        answers.pop(k)
+                        st, job.plan = rebuild(t, job.deck, job.plan, k[len(REBUILD) :], model)
+                        stages.append(st)
+                    if answers:
+                        st, job.plan = apply_answers(t, job.deck, job.plan, answers, model)
+                        stages.append(st)
+                    stage = min((s for s in stages if s), key=STAGES.index, default=None)
                     if stage and STAGES.index(stage) < STAGES.index(job.stage):
                         job.stage = stage  # 이미 지난 단계면 거기서부터 다시
                     self.store.save(deck_id, job)
