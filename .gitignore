@@ -1,0 +1,22 @@
+# 비밀값
+.env
+*.key
+*.token
+
+# 데이터·결과 (저장소에는 자료가 절대 들어가지 않는다)
+/data/
+/work/
+eval/scenarios*.jsonl
+eval/results/
+*.hwp
+*.hwpx
+*.pdf
+*.docx
+*.xlsx
+
+# 파이썬
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/

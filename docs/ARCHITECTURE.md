@@ -1,0 +1,176 @@
+# ARCHITECTURE: PREP 시스템 구조
+
+> 무엇을 만드는지는 `PRD.md`, 보안 요구는 `SECURITY.md`를 따른다. 기술 선택의 이유는 `DECISIONS.md`에 남긴다.
+> 표기: **[확정]** 합의된 원칙 · **[권장]** 기본 구현안(검증 후 확정) · **[검증]** 실험으로 결정
+
+---
+
+## 1. 설계 원칙
+
+1. **샅샅은 API로만** — 검색·근거·원문 검증은 샅샅의 일. PREP은 샅샅 DB·색인을 직접 열지 않는다. 서버가 옮겨 가도 주소만 바뀐다. [확정]
+2. **질문 설계자 + 편집자** — PREP의 핵심은 "무엇을 물을지"와 "어떻게 엮을지". 근거 찾기를 다시 구현하지 않는다. [확정]
+3. **정해진 흐름 위의 에이전트** — 자유롭게 도구를 고르는 자율 에이전트가 아니라, 정해진 단계(계획 → 조사 → 점검 → 작성 → 검증) 안에서 LLM이 판단한다. 동작을 예측·시험할 수 있게. [확정]
+4. **묻는 것은 사람, 정하는 것도 사람** — 갈림은 추측으로 메우지 않고 사용자에게 묻거나 "확인 필요"로 남긴다. [확정]
+5. **내부 우선, 외부는 구획** — 외부 자료는 등급과 함께 별도 구획. 내부와 섞어 문장을 만들지 않는다. 내부 내용은 외부로 나가지 않는다. [확정]
+6. **틀은 설정** — 회의 종류별 덱 구성은 `templates/*.yaml`. 코드 수정 없이 회의 종류 추가. (샅샅의 도메인 팩과 같은 생각) [확정]
+
+## 2. 전체 구성
+
+```
+ [브라우저]  개요 입력 · 진행 보기 · 질문 카드 · 덱 보기 · 내보내기
+     │ HTTPS (Tailscale Funnel)
+     ▼
+ web ─ FastAPI (127.0.0.1:8002) · 로그인 · 감사 로그 · 진행 스트림(SSE)
+     │
+     ▼
+ agent ─ 덱 작업(job) 상태 기계
+     │   intake → plan → research → checkpoint ⇄ (사용자 답) → compose → verify → done
+     │
+     ├─▶ satsat client ──HTTP(루프백, 서비스 토큰)──▶ 샅샅 화재 :8000 · 샅샅 행정 :8001
+     ├─▶ sources ─ 외부 공개 자료 (주기 수집형 → 로컬 저장 / 질의형 → 동의 후)
+     ├─▶ models ─ 로컬 LLM (Ollama gemma4:31b — 샅샅과 같은 모델을 공유)
+     ├─▶ store ─ 암호화 저장 (덱·질문·외부 수집 본문)
+     └─▶ export ─ PDF · HWP(한글 자동화)
+```
+
+## 3. 기술 스택
+
+| 영역 | 선택 | 상태 |
+|---|---|---|
+| 언어 | Python 3.11+ | [확정] |
+| 웹 | FastAPI + uvicorn, 정적 HTML/JS (CDN 없음), 진행은 SSE | [권장] 샅샅과 같게 |
+| LLM | Ollama gemma4:31b (샅샅 답변 모델과 같은 모델 → GPU에 하나만 올림) | [권장] |
+| 구조 출력 | Ollama JSON 스키마 출력 (계획·점검·작성 모두 JSON) | [권장] |
+| 저장 | SQLCipher + AES-GCM 파일 — 샅샅 `store`·`security` 모듈 재사용 | [검증] Q5 |
+| 인증 | argon2id 계정·세션 (샅샅 방식) | [권장] |
+| 샅샅 연동 | HTTP + 서비스 토큰 (`Authorization: Bearer`) + 요청자 머리글 | [확정] |
+| 외부 수집 | 표준 라이브러리 HTTP, 출처 허용 목록 | [권장] |
+| 내보내기 | PDF(브라우저 인쇄 또는 서버 렌더) · HWP(한글 자동화, 샅샅 경험 재사용) | [검증] |
+
+## 4. 에이전트 흐름
+
+덱 하나 = 작업(job) 하나. 단계마다 상태를 암호화 DB에 저장 → 서버를 재시작해도, 사용자가 질문에 나중에 답해도 이어서 한다.
+
+| 단계 | 하는 일 | LLM | 샅샅 |
+|---|---|---|---|
+| **intake** | 개요에서 틀의 필수 정보 칸 채우기(장소·제품·재난 이름·지역·단계·일시), 빈 칸 표시 | JSON 추출 | - |
+| **plan** | 섹션별 하위 질문: 틀의 기본 질문을 개요에 맞게 채우고 보강(섹션당 1~3개) | JSON 생성 | - |
+| **research** | 하위 질문마다 샅샅 답변·검색 호출 (틀이 정한 서버) → 근거 묶음 | - | 답변·검색 |
+| **checkpoint** | 갈림·부족·신뢰 점검 → 질문 카드 (아래 4.1) | 판정 보조 | 필요 시 추가 검색 |
+| **compose** | 섹션별로 샅샅이 검증한 문장을 고르고 다듬기. 외부 자료는 실시간 구획에만 | JSON 생성 | - |
+| **verify** | 문장마다 근거 확인, 숫자·고유명사가 근거 안에 그대로 있는지, 실패 → "확인 필요" | - (코드) | 근거 글 조회 |
+
+### 4.1 점검(체크포인트) — 언제 묻는가
+
+| 종류 | 감지 방법 | 질문 예 | 기본값 |
+|---|---|---|---|
+| 값 갈림 | 같은 항목 값을 근거별로 뽑아(LLM 추출 + 숫자 정규화) 서로 다르면. 보고 차수·날짜로 설명되면 시점 질문 | "피해 면적이 1보 1,200ha · 최종보 1,020ha입니다. 어느 기준으로?" | 가장 최근·공식 |
+| 대상 갈림 | 상위 근거가 서로 다른 대상(사건명·제품 모델·지역)으로 묶이고, 각 묶음이 비슷한 비중 | "같은 제품군 모델 3개가 나옵니다. 모델명을 아시나요?" | 모두 포함 + 표시 |
+| 정보 부족 | 틀의 필수 칸이 비었고, 그 칸에 따라 조사 결과가 달라질 때만 | "재난 대응 단계를 알려 주세요" | 칸 없이 진행 |
+| 신뢰 낮음 | 근거가 R2(AI 판독·낮은 등급)뿐이거나, 외부 R4·R5가 공식 자료와 다를 때 | "이 내용은 AI가 스캔 이미지에서 읽은 글자뿐입니다. 넣을까요?" | 틀 정책 |
+| 외부 조회 | 질의형 외부 검색이 필요할 때 | "뉴스 검색에 '○○군 산불' 낱말을 보냅니다. 괜찮을까요?" | 보내지 않음 |
+
+- 질문은 **답에 따라 덱이 달라질 때만**. 양쪽 다 덱에 넣어도 되는 갈림은 묻지 않고 둘 다 표시.
+- 한 번에 최대 3개, 중요도 순. 나머지는 기본값 적용 + "확인 필요".
+- 질문 카드에는 갈리는 근거 양쪽(문서·쪽 미리보기)을 함께 보여 준다 — 사용자가 판단할 재료.
+- 사용자가 답하면 영향받는 섹션만 research → compose → verify 다시.
+
+### 4.2 자료 등급 (신뢰 등급)
+
+| 등급 | 내용 | 샅샅에서의 근거 |
+|---|---|---|
+| R1 | 내부 원문 (원문 인용, 등급 높은 문서) | 답변 문장 kind=원문 인용, 문서 등급 |
+| R2 | 내부 AI 판독(OCR·그림 설명) 또는 AI 요약만, 낮은 등급 문서(개인 메모 등) | 쪽의 OCR·그림 설명 표시, 문서 등급 |
+| R3 | 외부 공공 공식 (정부 보도자료, 재난문자, 기상특보, 리콜) | 외부 출처 설정 |
+| R4 | 외부 언론 보도 | 외부 출처 설정 |
+| R5 | SNS·커뮤니티 | 외부 출처 설정 (P2) |
+
+덱 틀이 등급별 기본 정책(포함 / 묻기 / 제외)을 정한다. 덱 화면에서 문장·근거마다 등급 표시.
+
+## 5. 샅샅 API 계약 (샅샅 저장소에 추가할 것)
+
+| 항목 | 내용 | 샅샅 상태 |
+|---|---|---|
+| 서비스 토큰 인증 | `Authorization: Bearer <토큰>` → 서비스 계정 세션. 토큰은 샅샅 암호화 DB에 해시로, PREP은 `.env`에 | **추가 필요** |
+| 요청자 | `X-On-Behalf-Of: <PREP 사용자>` → 샅샅 감사 로그에 "prep(사용자)" | **추가 필요** |
+| 속도 제한 | 서비스 계정 전용 한도 | **추가 필요** |
+| 답변 | `POST /api/answer` (문장·근거 번호·원문 인용/AI 요약) | 있음 |
+| 검색 | `GET /api/search` + **결과 메타데이터**: 문서 등급, 날짜, 쪽의 OCR·그림 설명 여부 | **메타 추가 필요** |
+| 근거 글 | 검증용 쪽 글 조회 (근거로 받은 쪽만) | 필요 시 추가 |
+| 원본 링크 | `/view?doc=…&p=…` (사용자가 샅샅에도 로그인돼 있어야, Q2) | 있음 |
+| 리콜 | 화재 팩 외부 자료 매칭 결과 | API 노출 확인 필요 |
+
+## 6. 외부 실시간 자료
+
+| 방식 | 설명 | 외부로 나가는 것 | 1차 |
+|---|---|---|---|
+| 주기 수집형 | 공개 목록(RSS·공공 API)을 정해진 주기로 받아 로컬 암호화 저장 → PREP 안에서 검색 | 없음(정해진 목록 요청뿐) | P0 |
+| 질의형 | 뉴스 검색 API 등에 사건 낱말로 질의 | **사용자 입력 낱말** (동의 질문 후) | P1 |
+
+- 1차 후보(사용 가능 여부·약관·키 확인 필요, Q4): 정책브리핑 보도자료, 행정안전부 재난문자, 기상청 특보, (화재) 국가기술표준원 리콜은 샅샅 화재 팩 것을 그대로.
+- 외부 본문은 R3~R5 등급과 함께 저장, 덱 보관 기간과 같이 지움.
+- 외부 질의어 만들기: 개요에서 추출한 칸 중 공개 낱말(재난 이름·지역·제품명)만 쓰고, 샅샅 결과 문장은 절대 쓰지 않는다(코드로 강제·테스트).
+
+## 7. 데이터 모델
+
+```
+Deck         id, owner, template, title, overview, slots{}, policy{등급별}, status,
+             created_at, updated_at, expires_at
+Step         deck_id, stage, status, started_at, finished_at, note(숫자만)
+SubQuery     id, deck_id, section, text, target(satsat:fire|satsat:admin|external:<src>), status
+Evidence     id, deck_id, origin, doc_id, page_no, title, tier(R1~R5), kind(원문|AI요약|외부),
+             url, published_at, fetched_at
+Question     id, deck_id, kind(값갈림|대상갈림|부족|신뢰|외부), prompt, options[], default,
+             evidence_ids[], answer, answered_at
+Sentence     id, deck_id, section, order, text, evidence_ids[], tier, verified, moved_to_check
+ExternalItem id, source, url, title, published_at, fetched_at, body(암호화), tier
+AuditLog     ts, user, action(login|deck|answer_question|external_query|export), target, ip
+```
+
+## 8. 덱 틀 (`templates/*.yaml`)
+
+```yaml
+name: fire-briefing
+title: 화재 감식 전 브리핑
+satsat: [fire, admin]          # 부를 샅샅 서버 (설정의 이름)
+slots:                         # 개요에서 뽑을 필수 정보
+  - {key: place, label: 장소 유형, required: true}
+  - {key: product, label: 관련 제품·모델, required: false, ask_if_split: true}
+sections:
+  - key: hypotheses
+    title: 확인할 발화 가설과 볼 것
+    queries: ["{place}에서 {product} 주변 발화 시 확인할 전기적 특이점", ...]
+  - key: cases
+    title: 유사 감식 사례
+    queries: ["{product} 화재 감정 사례"]
+  - key: recall
+    title: 제품 리콜
+    source: recall
+policy: {R1: include, R2: include_marked, R3: exclude, R4: exclude, R5: exclude}
+max_questions: 3
+```
+
+## 9. 디렉터리 구조 (권장)
+
+```
+PREP-Deck/
+├─ CLAUDE.md
+├─ docs/                 PRD, ARCHITECTURE, SECURITY, TASKS, EVALUATION, DECISIONS
+├─ src/prep/
+│  ├─ web/  agent/  satsat/  sources/  models/  store/  export/
+│  ├─ templates.py       덱 틀 로더
+│  ├─ config.py  cli.py
+├─ templates/            fire-briefing.yaml · disaster-meeting.yaml · _example.yaml
+├─ eval/                 시나리오 평가 스크립트 (시나리오 원문은 git 제외)
+├─ tests/
+└─ .env.example
+```
+
+## 10. 운영
+
+| 일 | 방법 |
+|---|---|
+| 웹 서버 | 샅샅과 같이 작업 스케줄러로 자동 실행(8002), Tailscale Funnel에 경로 하나 추가 |
+| 외부 수집 | 주기 실행(예: 30분), 샅샅 밤 갱신과 겹치지 않게 GPU를 쓰지 않는 일만 |
+| 덱 정리 | 보관 기간 지난 덱·외부 본문 삭제 (매일) |
+| GPU | 샅샅 답변과 같은 gemma4 모델을 공유 — 덱 작업은 질문 사이사이 하나씩 (샅샅의 동시 처리 한계 따름) |
