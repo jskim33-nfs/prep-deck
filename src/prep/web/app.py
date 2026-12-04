@@ -1,0 +1,401 @@
+"""웹 서비스 (FastAPI). 실행: `python -m prep.cli serve` (루프백 PREP_PORT, 기본 8002).
+
+보안 (SECURITY 5절, 샅샅 웹과 같은 규칙):
+- 기본 거부: 로그인 화면·로그인 API·정적 파일 외 모든 경로는 세션 필요
+  (미들웨어 — 새 경로도 자동 보호).
+- 세션 쿠키 HttpOnly·Secure·SameSite=Strict. 상태를 바꾸는 요청은 X-Prep 머리글 필수(CSRF).
+- 덱은 만든 사람만: 남의 덱은 404(있는지도 알리지 않음).
+- API 문서 끔, 응답 캐시 금지, CSP는 같은 출처만(외부 CDN 없음).
+- 감사 로그: 로그인·덱 만들기·덱 지우기 (덱 ID만). 애플리케이션 로그에 개요·문장 금지.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import sqlcipher3
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from satsat.security import auth
+from satsat.store.storage import Storage
+
+from prep.agent.deck import NO_DATA_TEXT, Deck
+from prep.agent.pipeline import new_job
+from prep.client.satsat import SatsatPool
+from prep.config import Settings, load_settings
+from prep.deckstore import DECK_ID_RE, DeckStore
+from prep.models import JsonModel, ModelError, make_model
+from prep.store import open_store
+from prep.templates import Template, load_templates
+from prep.web.runner import DeckRunner
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+COOKIE = "prep_session"
+CSRF_HEADER = "x-prep"
+PUBLIC_PATHS = {"/login", "/api/login"}
+RATE_LIMITS = {"deck_create": 5, "deck_read": 120}
+MAX_OVERVIEW = 1000
+SSE_WAIT = 15.0
+PURGE_EVERY = 6 * 3600
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    "Strict-Transport-Security": "max-age=31536000",
+}
+SHELL_CACHE = {"Cache-Control": "private, no-cache"}
+
+STAGE_LABELS = {
+    "intake": "개요에서 정보 뽑기",
+    "plan": "물어볼 것 정하기",
+    "research": "샅샅에서 자료 찾기",
+    "compose": "문장 고르기",
+    "verify": "근거 확인",
+}
+
+
+@dataclass
+class PrepContext:
+    settings: Settings
+    conn: sqlcipher3.Connection  # 계정·세션·감사 로그 (암호화 DB)
+    store: DeckStore
+    templates: dict[str, Template]
+    runner: DeckRunner
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    limiter: auth.RateLimiter = field(default_factory=lambda: auth.RateLimiter(RATE_LIMITS))
+    start_worker: bool = True
+
+
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class DeckBody(BaseModel):
+    template: str = Field(min_length=1, max_length=48)
+    overview: str = Field(min_length=4, max_length=MAX_OVERVIEW)
+
+
+def _ip(request: Request) -> str:
+    """루프백(Funnel)에서 온 요청만 X-Forwarded-For 맨 끝 값을 믿는다 (샅샅과 같음)."""
+    host = request.client.host if request.client else "unknown"
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd and host in ("127.0.0.1", "::1"):
+        last = fwd.split(",")[-1].strip()
+        if last:
+            return last
+    return host
+
+
+def _is_public(path: str) -> bool:
+    return path in PUBLIC_PATHS or path.startswith("/static/")
+
+
+# ───────── 덱 → 화면 ─────────
+
+
+def deck_view(deck: Deck, t: Template | None, info: dict) -> dict:
+    """화면에 필요한 것만 (샅샅 후보 문장·하위 질문 원문은 보내지 않음)."""
+
+    def sent(x: Any) -> dict:
+        return {"id": x.id, "text": x.text, "evidence": x.evidence_ids, "kind": x.kind,
+                "tier": x.tier, "marked": x.marked}  # fmt: skip
+
+    used = deck.used_evidence()
+    num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
+    sections = []
+    for s in deck.sections:
+        sections.append({
+            "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
+            "sentences": [sent(x) for x in s.sentences],
+            "empty_text": NO_DATA_TEXT if s.kind == "internal" and not s.sentences else "",
+        })  # fmt: skip
+    by_id = {x.id: x for x in deck.all_sentences}
+    return info | {
+        "template_title": deck.title,
+        "overview": deck.overview,
+        "slots": [
+            {"label": t.slot(k).label if t else k, "value": v} for k, v in deck.slots.items() if v
+        ],
+        "summary": [sent(by_id[i]) for i in deck.summary if i in by_id],
+        "sections": sections,
+        "check": [
+            {
+                "kind": c.kind,
+                "section": c.section,
+                "text": c.text,
+                "reason": c.reason,
+                "evidence": c.evidence_ids,
+            }
+            for c in deck.check
+        ],  # fmt: skip
+        "evidence": [
+            {
+                "id": e.id,
+                "n": num[e.id],
+                "title": e.title,
+                "page": e.page_no,
+                "server": e.server,
+                "url": e.url,
+                "tier": e.tier,
+                "ai_read": e.ai_read,
+            }
+            for e in used
+        ],  # fmt: skip
+        # 확인 필요 항목이 가리키는 근거도 번호가 있어야 → 나머지 근거는 따로
+        "other_evidence": [
+            {"id": e.id, "title": e.title, "page": e.page_no, "server": e.server, "url": e.url}
+            for k, e in deck.evidence.items()
+            if k not in num
+        ],
+        "timings": deck.timings,
+    }
+
+
+def create_app(ctx: PrepContext) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if ctx.start_worker:
+            ctx.store.purge_expired()
+            ctx.runner.start()
+            ctx.runner.resume_unfinished()
+
+            def purge_loop() -> None:
+                while True:
+                    time.sleep(PURGE_EVERY)
+                    ctx.store.purge_expired()
+
+            threading.Thread(target=purge_loop, name="prep-purge", daemon=True).start()
+        yield
+        ctx.runner.stop()
+
+    app = FastAPI(title="PREP", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    with ctx.lock:
+        auth.ensure_schema(ctx.conn)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Any) -> Response:
+        path = request.url.path
+        if request.method not in ("GET", "HEAD") and request.headers.get(CSRF_HEADER) != "1":
+            resp: Response = JSONResponse({"detail": "잘못된 요청입니다."}, status_code=403)
+        elif _is_public(path):
+            resp = await call_next(request)
+        else:
+            with ctx.lock:
+                session = auth.get_session(ctx.conn, request.cookies.get(COOKIE))
+            if session is None:
+                if path.startswith("/api/"):
+                    resp = JSONResponse({"detail": "로그인이 필요합니다."}, status_code=401)
+                else:
+                    resp = RedirectResponse("/login", status_code=303)
+            else:
+                request.state.session = session
+                resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
+
+    def user_of(request: Request) -> str:
+        return request.state.session.username
+
+    def limit(request: Request, kind: str) -> None:
+        if not ctx.limiter.allow(user_of(request), kind):
+            raise HTTPException(429, "요청이 너무 많습니다. 잠시 뒤에 다시 시도하세요.")
+
+    def audit(request: Request, action: str, target: str | None) -> None:
+        with ctx.lock:
+            auth.audit(ctx.conn, user_of(request), action, target, _ip(request))
+
+    def own_deck_id(deck_id: str) -> str:
+        if not DECK_ID_RE.match(deck_id):
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        return deck_id
+
+    # ───────── 화면 ─────────
+
+    @app.get("/login", include_in_schema=False)
+    def login_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "login.html")
+
+    @app.get("/", include_in_schema=False)
+    def index_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", headers=SHELL_CACHE)
+
+    @app.get("/deck", include_in_schema=False)
+    def deck_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "deck.html", headers=SHELL_CACHE)
+
+    # ───────── 인증 ─────────
+
+    @app.post("/api/login")
+    def api_login(body: LoginBody, request: Request) -> JSONResponse:
+        with ctx.lock:
+            try:
+                token, session = auth.login(ctx.conn, body.username, body.password, _ip(request))
+            except auth.AuthError as e:
+                code = 429 if isinstance(e, auth.LockedError) else 401
+                return JSONResponse({"detail": str(e)}, status_code=code)
+        resp = JSONResponse({"username": session.username})
+        resp.set_cookie(COOKIE, token, max_age=auth.ABSOLUTE_TIMEOUT, httponly=True, secure=True,
+                        samesite="strict", path="/")  # fmt: skip
+        return resp
+
+    @app.post("/api/logout")
+    def api_logout(request: Request) -> JSONResponse:
+        s = request.state.session
+        with ctx.lock:
+            auth.logout(ctx.conn, s)
+            auth.audit(ctx.conn, s.username, "logout", None, _ip(request))
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return resp
+
+    @app.get("/api/me")
+    def api_me(request: Request) -> dict:
+        return {
+            "username": user_of(request),
+            "external_sources": list(ctx.settings.external_sources),
+            "templates": [
+                {
+                    "name": t.name,
+                    "title": t.title,
+                    "description": t.description,
+                    "external_query": t.external_query,
+                }
+                for t in ctx.templates.values()
+            ],  # fmt: skip
+            "stages": STAGE_LABELS,
+        }
+
+    # ───────── 덱 ─────────
+
+    @app.post("/api/decks")
+    def api_deck_create(body: DeckBody, request: Request) -> dict:
+        limit(request, "deck_create")
+        t = ctx.templates.get(body.template)
+        if t is None:
+            raise HTTPException(400, "알 수 없는 회의 종류입니다.")
+        overview = " ".join(body.overview.split())
+        if len(overview) < 4:
+            raise HTTPException(400, "사건 개요를 한 줄 이상 적어 주세요.")
+        user = user_of(request)
+        deck_id = ctx.store.create(user, new_job(t, overview))
+        audit(request, "deck_create", deck_id)
+        ctx.runner.submit(deck_id, user)
+        return {"id": deck_id}
+
+    @app.get("/api/decks")
+    def api_deck_list(request: Request) -> dict:
+        limit(request, "deck_read")
+        items = ctx.store.list(user_of(request))
+        return {"decks": [d.__dict__ for d in items]}
+
+    @app.get("/api/decks/{deck_id}")
+    def api_deck(deck_id: str, request: Request) -> dict:
+        limit(request, "deck_read")
+        job = ctx.store.get(own_deck_id(deck_id), user_of(request))
+        meta = ctx.store.info(deck_id, user_of(request))
+        if job is None or meta is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        t = ctx.templates.get(job.deck.template)
+        info = {"id": deck_id} | meta
+        return deck_view(job.deck, t, info)
+
+    @app.delete("/api/decks/{deck_id}")
+    def api_deck_delete(deck_id: str, request: Request) -> dict:
+        if not ctx.store.delete(own_deck_id(deck_id), user_of(request)):
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        audit(request, "deck_delete", deck_id)
+        return {"ok": True}
+
+    @app.get("/api/decks/{deck_id}/events")
+    def api_deck_events(deck_id: str, request: Request) -> StreamingResponse:
+        """진행 상황 (Server-Sent Events). 단계·섹션 제목·숫자만."""
+        user = user_of(request)
+        status = ctx.store.status(own_deck_id(deck_id), user)
+        if status is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+
+        def sse(obj: dict) -> str:
+            return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+        def gen() -> Iterator[str]:
+            if status != "running" or not ctx.runner.known(deck_id):
+                # 이미 끝났거나(서버 재시작 뒤 등) 진행 기록이 없음 → 상태만 알리고 닫기
+                end = {"done": "done", "failed": "failed"}.get(status, "queued")
+                yield sse({"stage": end, "section": "", "i": 0, "n": 0})
+                if end != "queued":
+                    return
+            seen = 0
+            while True:
+                events, finished = ctx.runner.events_since(deck_id, seen, SSE_WAIT)
+                for e in events:
+                    yield sse(e)
+                seen += len(events)
+                if finished and not events:
+                    return
+                if finished:
+                    continue
+                if not events:
+                    yield ": 대기\n\n"  # 연결 유지
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"X-Accel-Buffering": "no"})  # fmt: skip
+
+    return app
+
+
+# ───────── 실행 ─────────
+
+
+def build_context(settings: Settings, storage: Storage | None = None) -> PrepContext:
+    storage = storage or open_store(settings)
+    templates = load_templates(settings.templates_dir)
+    store = DeckStore(storage, retention_days=settings.retention_days)
+    pool = SatsatPool.from_settings(settings)
+
+    def model_factory() -> JsonModel | None:
+        try:
+            return make_model(settings.model)
+        except ModelError:
+            return None  # 모델 없이도 덱은 끝까지 (샅샅 문장 그대로)
+
+    runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool)
+    return PrepContext(settings, storage.connect(), store, templates, runner)
+
+
+_app: FastAPI | None = None
+_app_lock = threading.Lock()
+
+
+def __getattr__(name: str) -> Any:
+    """`uvicorn prep.web.app:app` — 처음 읽을 때 설정·키로 앱을 만든다(시험은 create_app을 직접)."""
+    global _app
+    if name != "app":
+        raise AttributeError(name)
+    with _app_lock:
+        if _app is None:
+            _app = create_app(build_context(load_settings()))
+    return _app

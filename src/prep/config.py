@@ -36,6 +36,9 @@ class SatsatServer:
     name: str  # 덱 틀에서 부르는 이름 (fire, admin …)
     url: str  # http://127.0.0.1:8000 (끝 / 없음)
     token: str  # 서비스 토큰 (sst_…). 비어 있으면 그 서버는 쓰지 않음
+    view_base: str = (
+        ""  # 덱의 근거 링크(사용자 브라우저가 여는 샅샅 주소, 예: Funnel 주소). 비우면 url
+    )
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,10 @@ def _parse_satsat(raw: str, env: Mapping[str, str]) -> tuple[SatsatServer, ...]:
         if not sep or not _NAME_RE.match(name):
             raise ConfigError("PREP_SATSAT 형식은 '이름=주소;이름=주소'입니다.")
         token = env.get(f"PREP_SATSAT_TOKEN_{name.upper()}", "").strip()
-        out.append(SatsatServer(name, url, token))
+        view = env.get(f"PREP_SATSAT_VIEW_{name.upper()}", "").strip().rstrip("/")
+        if view and not view.startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            raise ConfigError("샅샅 원본 링크 주소는 https(또는 이 PC)만 씁니다.")
+        out.append(SatsatServer(name, url, token, view))
     return tuple(out)
 
 

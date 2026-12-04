@@ -1,0 +1,89 @@
+"use strict";
+// 첫 화면: 회의 종류 고르기 · 개요 입력 · 내 자료 목록
+const EXAMPLES = {
+  "fire-briefing": "○○동 아파트 주방 화재, 김치냉장고 주변 소훼 심함, 내일 10시 유관기관 합동 감식",
+  "disaster-meeting": "태풍이 ○○시 쪽으로 북상 중, 내일 오전 중대본 1단계 회의",
+};
+const EXT_NOTE = {
+  confirm: "뉴스 검색에 보낼 낱말은 보내기 전에 보여 드리고 허락을 받습니다. 사람 이름·번지·전화번호는 보내지 않습니다.",
+  auto: "기상특보·재난문자 같은 공개 자료와 뉴스 검색을 함께 봅니다. 검색에는 재난 이름·지역 같은 공개 낱말만 보냅니다.",
+};
+const STATE = { running: "만드는 중", done: "완료", failed: "만들지 못함" };
+
+let templates = [];
+
+function chosen() {
+  const r = document.querySelector('input[name="kind"]:checked');
+  return templates.find((t) => t.name === (r && r.value));
+}
+
+function showKindHelp() {
+  const t = chosen();
+  const ex = document.getElementById("example");
+  ex.replaceChildren();
+  if (t && EXAMPLES[t.name]) ex.append("예: ", el("q", { text: EXAMPLES[t.name] }));
+  const note = document.getElementById("ext-note");
+  note.hidden = !(t && EXT_NOTE[t.external_query]);
+  note.textContent = t ? EXT_NOTE[t.external_query] || "" : "";
+}
+
+function renderKinds() {
+  const box = document.getElementById("kinds");
+  box.replaceChildren(
+    ...templates.map((t, i) =>
+      el("label", { class: "kind" },
+        el("input", { type: "radio", name: "kind", value: t.name, checked: i === 0, onchange: showKindHelp }),
+        el("b", { text: t.title }),
+        el("span", { text: t.description || "" }))
+    )
+  );
+  showKindHelp();
+}
+
+async function loadDecks() {
+  const ul = document.getElementById("decks");
+  try {
+    const { decks } = await api("/api/decks");
+    if (!decks.length) {
+      ul.replaceChildren(el("li", {}, el("p", { class: "empty", text: "아직 만든 자료가 없습니다. 위에서 첫 자료를 만들어 보세요." })));
+      return;
+    }
+    ul.replaceChildren(
+      ...decks.map((d) =>
+        el("li", {},
+          el("a", { href: `/deck?id=${encodeURIComponent(d.id)}` },
+            el("time", { datetime: d.created_at, text: fmtTime(d.created_at) }),
+            el("span", { class: "ov" }, el("small", { text: d.title }), d.overview_head),
+            el("span", { class: `state ${d.status}`, text: STATE[d.status] || d.status })))
+      )
+    );
+  } catch (e) {
+    ul.replaceChildren(el("li", {}, el("p", { class: "empty", text: e.message })));
+  }
+}
+
+document.getElementById("new-deck").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = document.getElementById("form-error");
+  const btn = document.getElementById("make");
+  err.textContent = "";
+  const t = chosen();
+  const overview = document.getElementById("overview").value.trim();
+  if (!t) { err.textContent = "회의 종류를 골라 주세요."; return; }
+  if (overview.length < 4) { err.textContent = "사건 개요를 한 줄 이상 적어 주세요."; return; }
+  btn.disabled = true;
+  try {
+    const { id } = await post("/api/decks", { template: t.name, overview });
+    location.href = `/deck?id=${encodeURIComponent(id)}`;
+  } catch (e) {
+    err.textContent = e.message;
+    btn.disabled = false;
+  }
+});
+
+(async () => {
+  const me = await initHeader();
+  templates = me.templates;
+  renderKinds();
+  loadDecks();
+})();

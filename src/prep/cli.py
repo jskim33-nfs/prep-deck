@@ -4,6 +4,7 @@
   python -m prep.cli key backup --out F:\\prep-key.json
   python -m prep.cli user add <이름> [--admin]       # 계정 (사전 발급)
   python -m prep.cli user list | passwd | disable | enable <이름>
+  python -m prep.cli serve                          # 웹 (루프백 127.0.0.1:PREP_PORT)
 
 출력에는 덱 내용·개요를 찍지 않는다.
 """
@@ -67,6 +68,17 @@ def cmd_user(args: argparse.Namespace) -> None:
         conn.close()
 
 
+def cmd_serve() -> None:
+    import uvicorn
+
+    settings = load_settings()
+    from prep.web.app import build_context, create_app
+
+    app = create_app(build_context(settings))
+    # 루프백에만 묶는다 — 밖에서는 Tailscale Funnel이 TLS를 끝내고 넘겨준다 (SECURITY 5절)
+    uvicorn.run(app, host="127.0.0.1", port=settings.port, proxy_headers=False, access_log=False)
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="prep", description="PREP 회의 사전 준비 — 운영 명령")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -83,10 +95,13 @@ def main(argv: list[str] | None = None) -> None:
     for name in ("passwd", "disable", "enable"):
         usub.add_parser(name).add_argument("name")
     usub.add_parser("list")
+    sub.add_parser("serve", help="웹 서버 (루프백)")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "key":
             cmd_key(args)
+        elif args.cmd == "serve":
+            cmd_serve()
         else:
             cmd_user(args)
     except (ConfigError, KeyStoreError) as e:

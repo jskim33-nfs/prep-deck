@@ -198,7 +198,8 @@ class SatsatClient:
     def view_url(self, doc_id: str, page_no: int) -> str:
         """덱의 근거 번호를 누르면 열 샅샅 원본 화면 (사용자가 샅샅에도 로그인돼 있어야, Q2)."""
         _check_doc(self.name, doc_id, page_no)
-        return f"{self.server.url}/view?doc={doc_id}&p={page_no}"
+        base = self.server.view_base or self.server.url
+        return f"{base}/view?doc={doc_id}&p={page_no}"
 
     # ── API ──
 

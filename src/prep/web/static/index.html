@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PREP — 회의 자료 준비</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/logo.svg" alt=""><span class="word">PREP</span><span class="tail">회의 자료 준비</span></a>
+  <div class="status"><span id="user"></span><button id="logout" class="link" type="button">로그아웃</button></div>
+</header>
+<main class="home">
+  <h1>회의에 들고 갈 자료를 만듭니다</h1>
+  <form id="new-deck">
+    <fieldset>
+      <legend>무슨 회의인가요?</legend>
+      <div id="kinds" class="kinds"></div>
+    </fieldset>
+    <label class="field-label" for="overview">사건 개요</label>
+    <textarea id="overview" maxlength="1000" required placeholder="한두 줄로 적어 주세요"></textarea>
+    <p id="example" class="hint"></p>
+    <p id="ext-note" class="ext-note" hidden></p>
+    <button id="make" class="btn" type="submit">자료 만들기</button>
+    <p id="form-error" class="error" role="alert"></p>
+  </form>
+  <h2>내가 만든 자료</h2>
+  <ul id="decks" class="decks"><li><p class="empty">불러오는 중</p></li></ul>
+  <p class="hint">자료는 만든 사람만 볼 수 있고, 30일 뒤 자동으로 지워집니다.</p>
+</main>
+<script src="/static/common.js"></script>
+<script src="/static/index.js"></script>
+</body>
+</html>

@@ -146,15 +146,24 @@ class DeckStore:
             ).fetchone()
         return Job.from_dict(json.loads(row[0])) if row else None
 
-    def status(self, deck_id: str, owner: str) -> str | None:
+    def info(self, deck_id: str, owner: str) -> dict | None:
+        """상태·시각 (내용 없음)."""
         if not DECK_ID_RE.match(deck_id):
             return None
         with self._lock:
             row = self._conn.execute(
-                "SELECT status FROM decks WHERE id=? AND owner=? AND expires_at>?",
+                "SELECT status, stage, created_at, updated_at, expires_at FROM decks "
+                "WHERE id=? AND owner=? AND expires_at>?",
                 (deck_id, owner, _iso(self._now())),
             ).fetchone()
-        return row[0] if row else None
+        if row is None:
+            return None
+        keys = ("status", "stage", "created_at", "updated_at", "expires_at")
+        return dict(zip(keys, row, strict=True))
+
+    def status(self, deck_id: str, owner: str) -> str | None:
+        i = self.info(deck_id, owner)
+        return i["status"] if i else None
 
     def list(self, owner: str, limit: int = 100) -> list[DeckInfo]:
         with self._lock:

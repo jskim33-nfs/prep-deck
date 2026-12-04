@@ -1,0 +1,136 @@
+"""덱 작업 일꾼: 덱을 한 번에 하나씩 만든다.
+
+샅샅과 같은 GPU 모델을 쓰므로 동시에 돌려도 빨라지지 않는다.
+
+- 진행 상황은 메모리에만 (단계·섹션 key·숫자). 화면은 SSE로 받는다.
+- 서버를 다시 켜면 `status='running'` 덱을 저장된 단계부터 이어서 한다.
+- 실패하면 덱을 failed로 두고 오류 종류만 남긴다(내용 없음).
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from prep.agent.pipeline import run_job
+from prep.client.satsat import SatsatPool
+from prep.deckstore import DeckStore
+from prep.models import JsonModel
+from prep.templates import Template
+
+log = logging.getLogger(__name__)
+
+EVENT_KEEP_SECONDS = 3600
+
+
+@dataclass
+class Progress:
+    events: list[dict] = field(default_factory=list)
+    finished: bool = False
+    touched: float = field(default_factory=time.monotonic)
+
+
+class DeckRunner:
+    def __init__(
+        self,
+        store: DeckStore,
+        templates: dict[str, Template],
+        *,
+        model_factory: Callable[[], JsonModel | None],
+        pool: SatsatPool,
+    ) -> None:
+        self.store = store
+        self.templates = templates
+        self.model_factory = model_factory
+        self.pool = pool
+        self._q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+        self._cond = threading.Condition()
+        self._progress: dict[str, Progress] = {}
+        self._thread: threading.Thread | None = None
+
+    # ── 진행 ──
+
+    def _emit(self, deck_id: str, event: dict) -> None:
+        with self._cond:
+            p = self._progress.setdefault(deck_id, Progress())
+            p.events.append(event)
+            p.touched = time.monotonic()
+            if event["stage"] in ("done", "failed"):
+                p.finished = True
+            self._cond.notify_all()
+
+    def events_since(self, deck_id: str, start: int, timeout: float) -> tuple[list[dict], bool]:
+        """start번째 이후 사건. 새 사건이 없으면 timeout까지 기다린다. (사건들, 끝났나)"""
+        with self._cond:
+            p = self._progress.get(deck_id)
+            if p is None or (len(p.events) <= start and not p.finished):
+                self._cond.wait(timeout)
+                p = self._progress.get(deck_id)
+            if p is None:
+                return [], False
+            return p.events[start:], p.finished
+
+    def known(self, deck_id: str) -> bool:
+        with self._cond:
+            return deck_id in self._progress
+
+    # ── 일 ──
+
+    def submit(self, deck_id: str, owner: str) -> None:
+        self._emit(deck_id, {"stage": "queued", "section": "", "i": 0, "n": 0,
+                             "waiting": self._q.qsize()})  # fmt: skip
+        self._q.put((deck_id, owner))
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name="prep-deck", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._q.put(None)
+
+    def resume_unfinished(self) -> int:
+        items = self.store.unfinished()
+        for deck_id, owner in items:
+            self.submit(deck_id, owner)
+        if items:
+            log.info("이어서 할 덱 %d개", len(items))
+        return len(items)
+
+    def _loop(self) -> None:
+        while (item := self._q.get()) is not None:
+            self.run_one(*item)
+            self._forget_old()
+
+    def run_one(self, deck_id: str, owner: str) -> None:
+        job = self.store.get(deck_id, owner)
+        if job is None:
+            return
+        t = self.templates.get(job.deck.template)
+        titles = {s.key: s.title for s in t.sections} if t else {}
+
+        def progress(stage: str, section: str, i: int, n: int) -> None:
+            self._emit(deck_id, {"stage": stage, "section": titles.get(section, ""), "i": i,
+                                 "n": n})  # fmt: skip
+
+        try:
+            if t is None:
+                raise LookupError("틀이 없습니다.")
+            run_job(job, t, model=self.model_factory(), pool=self.pool, user=owner,
+                    progress=progress, save=lambda j: self.store.save(deck_id, j))  # fmt: skip
+            self._emit(deck_id, {"stage": "done", "section": "", "i": 1, "n": 1})
+        except Exception as e:  # noqa: BLE001 — 덱 하나가 실패해도 일꾼은 계속
+            log.warning("deck %s 실패 (%s)", deck_id[:8], type(e).__name__)
+            self.store.mark_failed(deck_id)
+            self._emit(deck_id, {"stage": "failed", "section": "", "i": 0, "n": 0})
+
+    def _forget_old(self) -> None:
+        now = time.monotonic()
+        with self._cond:
+            for k in [k for k, p in self._progress.items()
+                      if p.finished and now - p.touched > EVENT_KEEP_SECONDS]:  # fmt: skip
+                del self._progress[k]
