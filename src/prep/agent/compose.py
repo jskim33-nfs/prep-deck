@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 MAX_SENTENCES = 6
 MAX_SUMMARY = 5
+MAX_HISTORY_IN_SUMMARY = 1  # 이번 사건 자료가 없을 때 요약에 넣는 지난 사건 문장 수
 MAX_CLAIMS_TO_MODEL = 24
 MAX_SENTENCE_CHARS = 300
 
@@ -249,10 +250,16 @@ def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
     ids = {x.id for x in pool}
     if not pool:
         return []
+    cap = _history_cap(t, deck)
+    titles = {s.key: s.title for s in deck.sections}
     if model is not None:
         lines = [f"회의 종류: {t.title}", "회의 직전에 꼭 알아야 할 문장을 중요도 순으로 고른다."]
+        if cap is not None:
+            lines.append(
+                "이번 사건의 내부 보고가 아직 없다. 지난 사건 문장은 이번 사건 일이 아니다."
+            )
         for x in pool:
-            lines.append(f"{x.id}: {x.text}")
+            lines.append(f"{x.id}: [{titles.get(x.section, x.section)}] {x.text}")
         try:
             out = model.generate_json(
                 f"회의 자료의 핵심 요약을 만든다. 아래 문장 번호 중 최대 {MAX_SUMMARY}개를 고른다. "
@@ -262,7 +269,7 @@ def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
             )
             got = out.get("ids")
             chosen = [i for i in (got if isinstance(got, list) else []) if i in ids]
-            chosen = list(dict.fromkeys(chosen))[:MAX_SUMMARY]
+            chosen = _cap_history(list(dict.fromkeys(chosen)), t, deck, cap)[:MAX_SUMMARY]
             if chosen:
                 return chosen
         except ModelError:
@@ -272,4 +279,28 @@ def pick_summary(t: Template, deck: Deck, model: JsonModel | None) -> list[str]:
         first = next((x.id for x in s.sentences if x.verified and x.id in ids), None)
         if first:
             firsts.append(first)
-    return firsts[:MAX_SUMMARY]
+    return _cap_history(firsts, t, deck, cap)[:MAX_SUMMARY]
+
+
+def _history_cap(t: Template, deck: Deck) -> int | None:
+    """이번 사건 섹션(recent_days)이 있는데 모두 비었으면 지난 사건 섹션 문장 상한, 아니면 None."""
+    recent = {s.key for s in t.sections if s.recent_days}
+    if not recent or any(x.verified for s in deck.sections if s.key in recent for x in s.sentences):
+        return None
+    return MAX_HISTORY_IN_SUMMARY
+
+
+def _cap_history(ids: list[str], t: Template, deck: Deck, cap: int | None) -> list[str]:
+    if cap is None:
+        return ids
+    hist = {s.key for s in t.sections if s.history}
+    sec = {x.id: x.section for x in deck.all_sentences}
+    out: list[str] = []
+    n = 0
+    for i in ids:
+        if sec.get(i) in hist:
+            if n >= cap:
+                continue
+            n += 1
+        out.append(i)
+    return out

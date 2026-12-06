@@ -76,6 +76,9 @@ class Section:
     # 이 섹션은 최근 며칠 안 문서만 근거로 (샅샅 문서 날짜, D-46). 0 = 따지지 않음.
     # '현재 상황'처럼 지금 사건만 모으는 섹션에 — 같은 지역 지난 사건 보고를 지금 일로 쓰지 않게
     recent_days: int = 0
+    # 지난 사건 자료를 모으는 섹션(과거 대응 등). 이번 사건 자료(recent_days 섹션)가 비면
+    # 핵심 요약에 이 섹션 문장은 1개까지만 — 지난 사건 숫자가 이번 일처럼 요약 맨 위에 오지 않게
+    history: bool = False
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -200,6 +203,7 @@ def _build(raw: dict, fname: str) -> Template:
                 note=str(s.get("note", "")),
                 target_split=bool(s.get("target_split", True)),
                 recent_days=int(s.get("recent_days") or 0),
+                history=bool(s.get("history", False)),
             )
             for s in need(raw, "sections", "최상위")
         )
@@ -266,6 +270,8 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             raise bad(f"섹션 '{s.key}'의 하위 질문은 {MAX_QUERIES_PER_SECTION}개까지입니다.")
         if not 0 <= s.recent_days <= MAX_RECENT_DAYS or (s.recent_days and s.kind == "live"):
             raise bad(f"섹션 '{s.key}'의 recent_days는 내부 섹션에만 0~{MAX_RECENT_DAYS}일입니다.")
+        if s.history and (s.kind == "live" or s.recent_days):
+            raise bad(f"섹션 '{s.key}'의 history는 recent_days 없는 내부 섹션에만 둡니다.")
         for q in s.queries:
             for name in _placeholders(q, fname):
                 if name not in keys:

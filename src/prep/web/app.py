@@ -188,6 +188,7 @@ def deck_view(
         return {"id": x.id, "text": x.text, "evidence": x.evidence_ids, "kind": x.kind,
                 "tier": x.tier, "marked": x.marked}  # fmt: skip
 
+    titles = {s.key: s.title for s in deck.sections}
     used = deck.used_evidence()
     num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
     sections = []
@@ -255,7 +256,11 @@ def deck_view(
         "slots": [
             {"label": t.slot(k).label if t else k, "value": v} for k, v in deck.slots.items() if v
         ],
-        "summary": [sent(by_id[i]) for i in deck.summary if i in by_id],
+        "summary": [
+            sent(by_id[i]) | {"from": titles.get(by_id[i].section, "")}
+            for i in deck.summary
+            if i in by_id
+        ],  # 어느 섹션 문장인지 함께
         "sections": sections,
         "check": [
             {

@@ -70,8 +70,9 @@ def _ev_note(deck: Deck, eid: str) -> str:
     return f"{e.title or '(제목 없음)'} {e.page_no}쪽 · {SERVER.get(e.server, e.server)}{ai}"
 
 
-def _sentence(deck: Deck, x: Sentence, marker: str) -> Block:
+def _sentence(deck: Deck, x: Sentence, marker: str, source: str = "") -> Block:
     mark = " (AI 판독 — 원본 확인)" if x.marked else ""
+    mark += f" [{source}]" if source else ""
     notes = [_ev_note(deck, e) for e in x.evidence_ids if e in deck.evidence]
     return Block("item" if marker == "□" else "sub", f"{marker} {x.text}{mark}", notes)
 
@@ -116,7 +117,8 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
     by_id = {x.id: x for x in deck.all_sentences}
     summary = [by_id[i] for i in deck.summary if i in by_id]
     if summary:
-        b += [_sentence(deck, x, "□") for x in summary]
+        titles = {s.key: s.title for s in deck.sections}
+        b += [_sentence(deck, x, "□", titles.get(x.section, "")) for x in summary]
     else:
         b.append(Block("plain", "요약할 문장이 없습니다. 확인 필요를 보세요."))
     history("")
