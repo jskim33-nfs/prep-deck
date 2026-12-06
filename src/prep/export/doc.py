@@ -175,7 +175,8 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
     items.sort(key=lambda x: x.tier)
     for x in items:
         src = CATALOG[x.source]
-        head = f"- [{x.tier} {TIER.get(x.tier, '')}] {as_given(x.title)}"
+        # 등급은 이름만(코드 R3·R4는 사용자에게 낯섦, 2026-12-06 사용자)
+        head = f"- [{TIER.get(x.tier, x.tier)}] {as_given(x.title)}"
         when = ", ".join(filter(None, [f"게시 {kst(x.published_at)}" if x.published_at else "",
                                        f"수집 {kst(x.fetched_at)}"]))  # fmt: skip
         # '기상청 기상특보 · 기상청'처럼 겹치지 않게

@@ -302,7 +302,7 @@ function liveBlock(live) {
         el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
         x.description ? el("p", { class: "desc" }, asGiven(x.description)) : null,
         el("p", { class: "ext-meta" },
-          el("span", { class: `tier ${x.tier}`, text: `${x.tier} ${TIER[x.tier] || ""}` }),
+          el("span", { class: `tier ${x.tier}`, text: TIER[x.tier] || x.tier }),
           ` ${x.source}${x.meta && !x.source.includes(x.meta) ? ` · ${x.meta}` : ""}`,
           x.published_at ? ` · 게시 ${fmtTime(x.published_at)}` : "",
           ` · 받음 ${fmtTime(x.fetched_at)}`)))));

@@ -65,7 +65,7 @@ def test_live_section_follows_terms_and_policy() -> None:
     # R4 정책 ask, 답 없음 → 뉴스는 빠짐
     doc = build_export(deck, DIS)
     lines = [b.text for b in doc.blocks]
-    assert any("[R3 공공 공식] [기상특보] 태풍경보 발표" in t for t in lines)
+    assert any("[공공 공식] [기상특보] 태풍경보 발표" in t for t in lines)
     assert (
         "  (1) 태풍경보 : 누리도(바다솔)" not in lines and "(1) 태풍경보 : 누리도(바다솔)" in lines
     )
@@ -75,12 +75,12 @@ def test_live_section_follows_terms_and_policy() -> None:
     deck.tier_answers["R4"] = "include"
     doc = build_export(deck, DIS)
     news = next(b for b in doc.blocks if "진로" in b.text)
-    assert news.text == '- [R4 언론] 태풍 진로 "속보"'
+    assert news.text == '- [언론] 태풍 진로 "속보"'
     assert "https://news.example/a" in news.notes[0] and "네이버 뉴스 검색 결과" in news.notes[0]
     assert MARK not in "\n".join(b.text for b in doc.blocks) + "\n".join(doc.footnotes)
     # 공식 자료가 언론보다 먼저
-    order = [b.text for b in doc.blocks if b.text.startswith("- [R")]
-    assert order[0].startswith("- [R3") and order[1].startswith("- [R4")
+    order = [b.text for b in doc.blocks if b.text.startswith(("- [공공", "- [언론"))]
+    assert order[0].startswith("- [공공") and order[1].startswith("- [언론")
 
 
 class FakeOps:
