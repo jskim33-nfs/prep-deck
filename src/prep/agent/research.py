@@ -80,8 +80,13 @@ def period_end(doc_date: str) -> date | None:
 
 
 def _stale(doc_date: str, cutoff: date | None) -> bool:
-    end = period_end(doc_date) if cutoff else None
-    return end is not None and cutoff is not None and end < cutoff
+    """기간 밖인가. 날짜를 모르는 문서도 기간 밖으로 본다 — '현재 상황'에 날짜 없는 지난
+    자료가 지금 일처럼 들어가던 것(솔뫼군 지진 재난지원금 산정내역). 버리지 않고 '기간 밖
+    자료'에 접어 두므로 화면에서는 볼 수 있다 (P-32)."""
+    if cutoff is None:
+        return False
+    end = period_end(doc_date)
+    return end is None or end < cutoff
 
 
 MAX_STALE_KEEP = 12  # 섹션마다 화면에 남기는 기간 밖 문장 수

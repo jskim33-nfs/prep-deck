@@ -42,6 +42,8 @@ class Evidence:
     tier: str = "R1"  # 검증 단계가 쪽 글을 보고 R2로 낮출 수 있음
     ai_read: bool = False  # 쪽 원문 글자 없이 AI 판독·그림 설명만
     doc_date: str = ""  # 샅샅 문서 날짜 '2025-11-05'·'2025-11'·'2025' (D-46), 모르면 ""
+    # 샅샅이 이 쪽에서 그림·사진을 보고 설명을 붙였다 → 내보내기 그림 후보 (P-32, 검증 단계가 채움)
+    has_figure: bool = False
 
 
 @dataclass
@@ -107,6 +109,8 @@ class ExternalQuery:
     count: int = 0
     error: str = ""
     purged: bool = False  # 보관 기간이 지나 결과를 지움
+    received: int = 0  # 거르기 전 받은 건수 (P-32)
+    dropped: dict[str, int] = field(default_factory=dict)  # 거른 이유 → 건수 (관련 낮음·중복 …)
 
 
 @dataclass
@@ -234,6 +238,14 @@ def summary_source(deck: Deck, x: Sentence) -> str:
             dates.append(d)
     when = ", ".join(sorted(dates)[:2]) if dates else "날짜 모름"
     return f"{sec.title} · {when} 자료"
+
+
+def filtered_note(q: ExternalQuery) -> str:
+    """뉴스 거르기 안내 ('받은 20건 중 5건 — 중복 9·관련 낮음 4·많음 2'), 거른 게 없으면 ""."""
+    if not q.dropped or q.received <= q.count:
+        return ""
+    why = "·".join(f"{k} {n}" for k, n in q.dropped.items())
+    return f"받은 {q.received}건 중 {q.count}건 — {why}"
 
 
 def deck_to_dict(d: Deck) -> dict:

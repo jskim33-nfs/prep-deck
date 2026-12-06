@@ -296,3 +296,36 @@ def test_same_split_in_two_sections_asked_once() -> None:
     assert all(s.excluded == ["C1"] for s in deck.sections)  # 두 섹션 모두 반영
     stage, _ = apply_answers(DIS, deck, None, {q2.id: "v1"}, None)  # 딸린 질문엔 직접 답 못 함
     assert stage is None and q1.answer == "v2"
+
+
+def test_history_notice_dropped_when_same_item_is_asked_elsewhere() -> None:
+    # 새솔도: '고립 마을 수'를 현재 섹션 카드로 묻고 지난 사건 섹션에도 안내 → 두 번 보임 (P-32)
+    from prep.agent.checkpoint import _drop_redundant_notices
+    from prep.agent.deck import Question
+
+    asked = Question("Q1", "값갈림", "current", "p", [], ALL, 1, item="고립 마을 수")
+    deck = _deck(DIS, "past", TYPHOON)
+    deck.questions.append(asked)
+    note = Question("", "값갈림", "past", "p", [], ALL, 1, status="defaulted",
+                    item="고립 마을수", notice=True)  # fmt: skip
+    final = Question("", "값갈림", "past", "p", [], "v1", 1, status="defaulted",
+                     item="고립 마을 수", notice=True)  # fmt: skip
+    other = Question("", "값갈림", "past", "p", [], ALL, 1, status="defaulted",
+                     item="이재민 수", notice=True)  # fmt: skip
+    # 최종보 기준 안내(기본값이 한 값)와 다른 항목 안내는 남는다
+    assert _drop_redundant_notices(deck, [note, final, other]) == [final, other]
+
+
+def test_region_split_below_district_not_asked() -> None:
+    # 지역 칸은 시군구까지 — 동 이름으로만 갈리면 묻지 않는다 (가람 국가산단 예시, P-32)
+    texts = ["윤슬동 대피 12명.", "미르동 대피 9명.", "고요군 대피 3명.", "아름군 대피 4명."]
+    deck = _deck(DIS, "messages", texts)
+    out = {"value_splits": [], "target_splits": [{"targets": [
+        {"name": "윤슬동", "claims": ["C1"]}, {"name": "미르동", "claims": ["C2"]}]}]}  # fmt: skip
+    run_checkpoint(DIS, deck, None, SplitModel(out))
+    assert deck.questions == []
+    out["target_splits"][0]["targets"] = [{"name": "고요군", "claims": ["C3"]},
+                                          {"name": "아름군", "claims": ["C4"]}]  # fmt: skip
+    deck = _deck(DIS, "messages", texts)
+    run_checkpoint(DIS, deck, None, SplitModel(out))
+    assert [q.kind for q in deck.questions] == ["대상갈림"]

@@ -64,3 +64,42 @@ def test_other_sections_unchanged() -> None:
     model = PickModel(["C1", "C2", "C3", "C4"])
     compose_section(DIS, sec, model, {}, EV)
     assert len(sec.sentences) == 4 and "[문서:" not in model.user
+
+
+def test_reference_tags_removed_from_model_text() -> None:
+    from prep.agent.compose import clean_text
+
+    assert clean_text("재난문자 전파를 시행했습니다. (from: C14") == "재난문자 전파를 시행했습니다."
+    assert clean_text("대피소 14곳 운영 [C3, C4]") == "대피소 14곳 운영"
+    assert clean_text("CCTV 14대(C1) 설치") == "CCTV 14대 설치"
+
+
+def test_failed_rewrite_falls_back_to_satsat_sentence() -> None:
+    # 새솔도(P-32): 모델이 후보에 없는 기간('2026년 11월 26일~')을 붙여 지난 사건 섹션이 통째로
+    # '검증 실패'로 비었다 → 재료가 된 샅샅 문장 그대로면 통과하므로 그것으로 되돌린다
+    from prep.agent.deck import Deck
+    from prep.agent.verify import verify_deck
+    from prep.client.satsat import SatsatError
+
+    class NoPages:
+        def get(self, server: str):  # noqa: ANN201
+            return self
+
+        def page(self, *a: object, **k: object) -> None:
+            raise SatsatError("admin", "없음")
+
+    sec = DeckSection("past", "과거 유사 재난 대응", "internal")
+    sec.claims = [
+        Claim("C1", "총 9개 마을 주민 312명이 대피했다.", "quote", ["E2"], "admin", "q"),
+        Claim("C2", "제설 장비를 전진 배치했다.", "quote", ["E2"], "admin", "q"),
+    ]
+    model = PickModel([])
+    model.generate_json = lambda *a: {"sentences": [  # type: ignore[method-assign]
+        {"text": "합성 대설(2026년 11월 26일~): 9개 마을 주민 312명이 대피했다.", "from": ["C1"]},
+        {"text": "제설 장비를 240대 전진 배치했다.", "from": ["C2"]}]}  # fmt: skip
+    compose_section(DIS, sec, model, {}, EV)
+    deck = Deck("disaster-meeting", "t", "ov", {}, [sec], evidence=dict(EV))
+    verify_deck(DIS, deck, NoPages(), user="kim")  # type: ignore[arg-type]
+    texts = [x.text for x in sec.sentences]
+    assert "총 9개 마을 주민 312명이 대피했다." in texts and "제설 장비를 전진 배치했다." in texts
+    assert sec.status == "ok" and not [c for c in deck.check if c.kind == "검증 실패"]

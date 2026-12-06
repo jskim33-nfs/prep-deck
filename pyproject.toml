@@ -14,6 +14,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "pyyaml>=6.0",
+    "pillow>=11",  # HWP에 넣을 샅샅 쪽 이미지(webp) → png (P-32, 샅샅과 같은 판)
 ]
 
 [project.optional-dependencies]

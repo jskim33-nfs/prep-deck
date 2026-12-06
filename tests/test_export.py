@@ -35,8 +35,14 @@ def test_every_sentence_has_footnote_without_internal_urls() -> None:
     assert sentences and all(b.notes for b in sentences)  # 모든 문장에 각주
     n_sent = len(deck.all_sentences) + len(deck.summary)
     assert len(sentences) == n_sent
-    assert any("화재감정 SOP 3쪽 · 화재 샅샅" in n for n in doc.footnotes)
+    # 각주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 각주 n)과 같음' (P-32)
+    assert "화재감정 SOP 3쪽" in doc.footnotes
+    assert not any("화재 샅샅" in n for n in doc.footnotes)
+    assert any(n.startswith("앞 각주 ") for n in doc.footnotes)
     assert any("(AI 판독)" in n for n in doc.footnotes)  # R2 근거 표시
+    # 끝의 출처 목록은 작은 글씨로, 서버까지
+    small = [b for b in doc.blocks if b.kind == "small"]
+    assert small and any("화재감정 SOP 3쪽 · 화재 샅샅" in b.text for b in small)
     text = "\n".join(b.text for b in doc.blocks) + "\n".join(doc.footnotes)
     assert "127.0.0.1" not in text and "/view?" not in text  # 내부 주소 없음
     heads = [b.text for b in doc.blocks if b.kind == "heading"]
@@ -98,6 +104,10 @@ class FakeOps:
 
     def footnote(self, s: str) -> None:
         self.calls.append(("fn", s))
+
+    def picture(self, path: Path, width_mm: float, height_mm: float) -> None:
+        assert path.exists()  # 작업 폴더에 잠깐 있는 파일
+        self.calls.append(("pic", path.name, width_mm, height_mm))
 
     def para(self) -> None:
         self.calls.append(("para",))
@@ -205,3 +215,61 @@ def test_web_export_owner_only_audit_and_unavailable(tmp_path: Path) -> None:
     r = kim.get(f"/api/decks/{did}/export/pdf")
     assert r.status_code == 503 and "인쇄" in r.json()["detail"]
     store.close()
+
+
+def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
+    import io
+
+    from PIL import Image
+
+    from prep.export.doc import Block, _shorten_repeats, figure_candidates
+    from prep.export.hwp import figure_size, write
+
+    blocks = [Block("item", "가", ["문서A 1쪽"]), Block("item", "나", ["문서B 2쪽", "문서A 1쪽"]),
+              Block("item", "다", ["문서B 2쪽"])]  # fmt: skip
+    _shorten_repeats(blocks)
+    assert [n for b in blocks for n in b.notes] == [
+        "문서A 1쪽", "문서B 2쪽", "앞 각주 1)과 같음", "앞 각주 2)과 같음"]  # fmt: skip
+
+    deck = _fire_deck()
+    assert figure_candidates(deck) == []  # 그림 쪽이 없으면 없음
+    eid = deck.all_sentences[0].evidence_ids[0]
+    deck.evidence[eid].has_figure = True
+    cands = figure_candidates(deck)
+    assert cands and cands[0][1] == eid and len({s for s, _ in cands}) == len(cands)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (800, 1200), "white").save(buf, format="PNG")
+    png = buf.getvalue()
+    doc = build_export(deck, FIRE, figures={eid: png})
+    figs = [b for b in doc.blocks if b.kind == "figure"]
+    assert len(figs) == 1 and figs[0].text.startswith("그림 1. ") and figs[0].image == png
+    assert build_export(deck, FIRE, figures={}).blocks == [
+        b for b in build_export(deck, FIRE).blocks
+    ]  # 그림을 못 받으면 그림 없이
+    assert figure_size(png) == (80.0, 120.0)  # 세로로 긴 쪽은 높이 120mm에 맞춤
+
+    ops = FakeOps()
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        write(doc, ops, Path(d))
+    pics = [c for c in ops.calls if c[0] == "pic"]
+    assert pics == [("pic", pics[0][1], 80.0, 120.0)]
+    assert ("style", 800, False) not in ops.calls  # 각주 글씨는 HwpOps가 따로(8pt)
+
+
+def test_to_png_and_fetch_figures_skip_failures() -> None:
+    import io
+
+    from PIL import Image
+
+    from prep.export.figures import to_png
+
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 1000), "white").save(buf, format="WEBP")
+    png = to_png(buf.getvalue())
+    with Image.open(io.BytesIO(png)) as im:
+        assert im.format == "PNG" and max(im.size) == 1600
+    with pytest.raises(ValueError):
+        to_png(b"not an image")

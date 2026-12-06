@@ -42,9 +42,11 @@ class FakeWeb:
 
     def __call__(self, url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
         self.calls.append((url, dict(headers)))
+        sent = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["query"][0]
         items = [
             {"title": f"<b>태풍</b> 북상 {NEWS_MARK}", "originallink": "https://news.example/a",
-             "link": "https://n.news.example/a", "description": f"설명 &quot;{NEWS_MARK}&quot;",
+             "link": "https://n.news.example/a",
+             "description": f"{sent} 설명 &quot;{NEWS_MARK}&quot;",
              "pubDate": "Fri, 04 Dec 2026 20:00:00 +0900"},
             {"title": "링크 없는 기사", "originallink": "javascript:alert(1)", "link": ""},
         ]  # fmt: skip

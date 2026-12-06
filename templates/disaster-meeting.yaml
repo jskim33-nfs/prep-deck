@@ -13,13 +13,13 @@ slots:
     label: 재난 종류
     required: true
     public: true
-    hint: "태풍·호우·대설·산불·폭염·지진·화학사고·다중밀집 등"
+    hint: "개요에 적힌 말 그대로 (예: 태풍, 호우, 대설, 산불, 폭염, 지진, 화학물질 누출, 다중밀집)"
   - key: region
     label: 지역(시군구까지)
     required: true
     public: true
     ask_if_split: true
-    hint: "광역·시군구까지. 읍면동·번지는 넣지 않음"
+    hint: "광역·시군구까지. 읍면동·번지는 넣지 않음. 시군구가 없으면 개요의 지역 이름 그대로(예: ○○ 국가산단)"
   - key: stage
     label: 대응 단계
     hint: "중대본 1~3단계, 주의·경계·심각 등. 개요에 없으면 비움"

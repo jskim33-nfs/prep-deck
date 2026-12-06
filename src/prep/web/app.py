@@ -39,7 +39,7 @@ from satsat.store.storage import Storage
 from satsat.store.workdir import WorkdirError
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
-from prep.agent.deck import Deck, Question, no_data_reason, summary_source
+from prep.agent.deck import Deck, Question, filtered_note, no_data_reason, summary_source
 from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
 from prep.agent.pipeline import Job, new_job
@@ -47,6 +47,7 @@ from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.export.doc import build_export
+from prep.export.figures import fetch_figures
 from prep.export.hwp import Exporter, ExportUnavailable
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
@@ -167,7 +168,8 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
         "sources": [{"name": n, "label": CATALOG[n].label, "connected": n in connected}
                     for n in t.external_sources],
         "queries": [{"source": CATALOG[q.source].label, "text": q.text, "status": q.status,
-                     "sent_at": q.sent_at, "count": q.count, "purged": q.purged}
+                     "sent_at": q.sent_at, "count": q.count, "purged": q.purged,
+                     "filtered": filtered_note(q)}
                     for q in deck.external_queries],
         "items": [{"id": x.id, "source": CATALOG[x.source].label, "tier": x.tier,
                    "title": x.title, "url": x.url, "description": x.description,
@@ -547,8 +549,9 @@ def create_app(ctx: PrepContext) -> FastAPI:
             raise HTTPException(409, "자료를 다 만든 뒤에 내려받을 수 있습니다.")
         if ctx.exporter is None:
             raise HTTPException(503, NO_EXPORT)
+        figures = fetch_figures(job.deck, ctx.runner.pool, user)  # 근거 쪽 그림 (P-32)
         doc = build_export(job.deck, ctx.templates.get(job.deck.template),
-                           created_at=meta["created_at"])  # fmt: skip
+                           created_at=meta["created_at"], figures=figures)  # fmt: skip
         try:
             hwp, pdf = ctx.exporter.render(doc)
         except (ExportUnavailable, WorkdirError) as e:

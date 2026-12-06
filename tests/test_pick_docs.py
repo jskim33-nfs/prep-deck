@@ -66,7 +66,7 @@ def test_pick_documents_rules() -> None:
     got = pick_documents(hits, 1, skip_docs={D["a"]})
     assert [h.doc_id for h in got] == [D["b"]]
     got = pick_documents(hits, 5, skip_docs=set(), cutoff=date(2026, 11, 22))  # 최근 섹션
-    assert [h.doc_id for h in got] == [D["d"], D["f"]]  # 날짜 모르는 문서는 둔다
+    assert [h.doc_id for h in got] == [D["f"]]  # 날짜 모르는 문서도 뺀다 (P-32)
 
 
 class PickSatsat:

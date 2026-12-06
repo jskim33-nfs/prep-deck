@@ -22,6 +22,7 @@ from prep.agent.deck import Deck, ExternalItem, ExternalQuery, Option, Question
 from prep.sources import CATALOG
 from prep.sources.http import ExternalError
 from prep.sources.live import ExternalSources
+from prep.sources.news_filter import filter_news
 from prep.sources.query import build_query
 from prep.templates import Template
 
@@ -80,10 +81,15 @@ def run_external(
             cur.status, cur.error = "error", e.kind
             log.info("external %s 실패 (%s)", src, e.kind)
             continue
-        deck.external += items
-        cur.status, cur.count, cur.error = "sent", len(items), ""
+        start = _next_no(deck)
+        got = filter_news(items, text, sources.now())  # 규칙으로만 거름 (P-32, LLM 없음)
+        for i, x in enumerate(got.kept):
+            x.id = f"X{start + i}"
+        deck.external += got.kept
+        cur.received, cur.dropped = len(items), got.dropped
+        cur.status, cur.count, cur.error = "sent", len(got.kept), ""
         cur.sent_at = datetime.now(UTC).isoformat(timespec="seconds")
-        log.info("external %s 결과 %d건", src, len(items))
+        log.info("external %s 결과 %d건 중 %d건", src, len(items), len(got.kept))
     _collected(t, deck, sources)
     if t.external_query == "auto":
         new += _tier_questions(t, deck)

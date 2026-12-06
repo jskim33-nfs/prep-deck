@@ -6,7 +6,8 @@
 3. 따옴표로 묶은 이름이 재료 안에 있음
 4. 문장 낱말의 대부분이 재료 안에 있음 (다듬기만 허용 — 새 내용을 더한 문장 거름)
 5. 원인 단정·책임 판단 문구가 없음 (CLAUDE.md 금지 사항)
-실패한 문장은 "확인 필요"로 옮긴다(지우지 않음 — 사용자가 판단할 재료).
+다듬은 문장이 실패하면 재료가 된 샅샅 문장 그대로 다시 보고, 그래도 실패하면 "확인 필요"로
+옮긴다(지우지 않음 — 사용자가 판단할 재료).
 
 등급: 근거 쪽에 원문 글자가 없고 AI 판독·그림 설명만 있으면 그 근거는 R2. 문장 등급은
 근거가 모두 R2이거나 샅샅 AI 요약만이면 R2, 아니면 R1. 그다음 틀의 등급 정책을 적용한다
@@ -141,9 +142,10 @@ def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> dict
     # 근거 등급: 쪽에 원문 글자가 없고 AI 판독만 → R2
     for ev in deck.evidence.values():
         p = pages.get(ev.server, ev.doc_id, ev.page_no)
+        ev.has_figure = p is not None and p.has_figure
         if p is not None and not p.text.strip() and (p.ocr_text.strip() or p.figure.strip()):
             ev.ai_read, ev.tier = True, "R2"
-    moved = dropped = 0
+    moved = dropped = fell_back = 0
     for sec in deck.sections:
         by_claim = {c.id: c for c in sec.claims}
         kept: list[Sentence] = []
@@ -156,6 +158,16 @@ def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> dict
                 if p is not None:
                     parts += [p.text, p.ocr_text, p.figure]
             reason = "근거 없음" if not x.evidence_ids else check_sentence(x.text, "\n".join(parts))
+            others = {c for y in sec.sentences if y is not x for c in y.from_claims}
+            if reason and claims and x.kind == "summary" and not set(x.from_claims) <= others:
+                # 다듬은 문장이 떨어지면 재료가 된 샅샅 문장 그대로 다시 본다 — 모델이 후보에
+                # 없는 날짜·번호를 섞어 섹션이 통째로 비던 것(새솔도 지난 대응, P-32)
+                orig = " ".join(c.text for c in claims)
+                if check_sentence(orig, "\n".join(parts)) is None:
+                    x.text, reason = orig, None
+                    one_quote = len(claims) == 1 and claims[0].kind == "quote"
+                    x.kind = "quote" if one_quote else "summary"
+                    fell_back += 1
             if reason:
                 deck.check.append(CheckItem("검증 실패", sec.key, x.text, reason, x.evidence_ids))
                 moved += 1
@@ -179,6 +191,6 @@ def verify_deck(t: Template, deck: Deck, pool: SatsatPool, *, user: str) -> dict
         sec.sentences = kept
         if sec.kind == "internal" and sec.status == "ok" and not kept:
             sec.status = "no_data"
-    log.info("verify 통과 %d 확인필요로 %d 정책제외 %d",
-             len(deck.all_sentences), moved, dropped)  # fmt: skip
+    log.info("verify 통과 %d(원문으로 되돌림 %d) 확인필요로 %d 정책제외 %d",
+             len(deck.all_sentences), fell_back, moved, dropped)  # fmt: skip
     return held

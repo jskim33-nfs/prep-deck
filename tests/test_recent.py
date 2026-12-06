@@ -46,7 +46,7 @@ EVIDENCE = [
     _ev(1, OLD, "지난 사건 상황보고(최종보)", "2025-11-05"),
     _ev(2, NEW, "이번 사건 상황보고(1보)", "2026-12-05"),
     _ev(3, MONTH, "이번 달 집계", "2026-11"),  # 월까지만 → 그달 말일로 봄 → 14일 안
-    _ev(4, NODATE, "날짜 없는 스캔", None),  # 모르면 둔다
+    _ev(4, NODATE, "날짜 없는 스캔", None),  # 모르면 기간 밖으로 (P-32)
 ]
 SENTENCES = [
     ("지난 사건 누출량은 820kg이었다.", [1]),
@@ -73,13 +73,14 @@ def test_old_documents_dropped_only_in_recent_sections() -> None:
     sec = research_section(_plan(14), pool, reg, user="kim", today=TODAY)
     texts = [c.text for c in sec.claims]
     assert "지난 사건 누출량은 820kg이었다." not in texts
-    assert texts == [t for t, _ in SENTENCES[1:]]
+    assert texts == [t for t, _ in SENTENCES[1:4]]
     mixed = next(c for c in sec.claims if c.text.startswith("주민 대피"))
     assert [reg.items[e].doc_id for e in mixed.evidence_ids] == [NEW]  # 지난 근거는 떼어 냄
-    assert sec.stale == 1 and sec.recent_days == 14 and sec.status == "ok"
+    assert sec.stale == 2 and sec.recent_days == 14 and sec.status == "ok"
     # 뺀 문장은 버리지 않고 섹션에 남긴다(화면 '기간 밖 자료', P-31) — 덱 문장·출처 목록은 아님
-    (st,) = sec.stale_claims
+    st, scan = sec.stale_claims
     assert st.text == "지난 사건 누출량은 820kg이었다."
+    assert scan.text == "스캔 문서 내용이다."  # 날짜 모르는 문서도 '현재'에 넣지 않고 접어 둠
     assert [reg.items[e].doc_id for e in st.evidence_ids] == [OLD]
     assert {e.doc_id: e.doc_date for e in reg.items.values()}[NEW] == "2026-12-05"
 
@@ -146,7 +147,7 @@ def test_saved_plan_and_deck_keep_dates_and_read_old_ones() -> None:
     deck = Deck("disaster-meeting", "t", "ov", {}, [sec], evidence=reg.items)
     raw = deck_to_dict(deck)
     back = deck_from_dict(raw)
-    assert back.sections[0].stale == 1 and back.evidence["E1"].doc_date
+    assert back.sections[0].stale == 2 and back.evidence["E1"].doc_date
     for e in raw["evidence"].values():  # 이 기능 전에 저장한 덱
         del e["doc_date"]
     for s in raw["sections"]:

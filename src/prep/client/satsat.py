@@ -146,6 +146,12 @@ class PageText:
     figure: str = ""  # AI 그림 설명 (원문 아님)
     doc_name: str = ""
     doc_date: str = ""  # 샅샅 문서 날짜 (D-46), 모르면 ""
+    image: str = ""  # 쪽 이미지 경로 '/img/<id>' (내보내기 그림, P-32)
+
+    @property
+    def has_figure(self) -> bool:
+        """샅샅이 이 쪽에서 그림·사진을 보고 설명을 붙였다."""
+        return bool(self.figure.strip())
 
 
 @dataclass
@@ -290,7 +296,17 @@ class SatsatClient:
             figure=str(data.get("figure") or ""),
             doc_name=str((data.get("doc") or {}).get("name", "")),
             doc_date=_date(data.get("doc_date")),
+            image=img if isinstance(img := data.get("image"), str) and _IMG_RE.match(img) else "",
         )
+
+    def image(self, path: str, *, user: str) -> bytes:
+        """쪽 이미지 바이트(webp, 샅샅 워터마크 포함). path는 page()가 준 '/img/<id>'만."""
+        if not _IMG_RE.match(path):
+            raise SatsatBadRequest(self.name, "이미지 경로 형식이 올바르지 않습니다.")
+        raw = self._fetch("GET", path, user, timeout=PAGE_TIMEOUT, what="image", accept="image/*")
+        if len(raw) > MAX_IMAGE_BYTES:
+            raise SatsatUnavailable(self.name, "이미지가 너무 큽니다.")
+        return raw
 
     # ── 공통 ──
 
@@ -298,12 +314,25 @@ class SatsatClient:
         self, method: str, path: str, user: str, *, timeout: float, what: str,
         body: bytes | None = None,
     ) -> dict:  # fmt: skip
+        raw = self._fetch(method, path, user, timeout=timeout, what=what, body=body)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise SatsatUnavailable(self.name, "응답을 읽지 못했습니다.", 200) from e
+        if not isinstance(data, dict):
+            raise SatsatUnavailable(self.name, "응답 형식이 예상과 다릅니다.", 200)
+        return data
+
+    def _fetch(
+        self, method: str, path: str, user: str, *, timeout: float, what: str,
+        body: bytes | None = None, accept: str = "application/json",
+    ) -> bytes:  # fmt: skip
         if not USERNAME_RE.match(user):
             raise SatsatBadRequest(self.name, "요청자 이름이 샅샅 계정 규칙에 맞지 않습니다.")
         headers = {
             "Authorization": f"Bearer {self.server.token}",
             "X-On-Behalf-Of": user,
-            "Accept": "application/json",
+            "Accept": accept,
             "User-Agent": USER_AGENT,
         }
         if body is not None:
@@ -323,13 +352,7 @@ class SatsatClient:
             ms = int((time.monotonic() - t0) * 1000)
             log.info("satsat %s %s %d %dms", self.name, what, status, ms)
             if status == 200:
-                try:
-                    data = json.loads(raw.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError) as e:
-                    raise SatsatUnavailable(self.name, "응답을 읽지 못했습니다.", status) from e
-                if not isinstance(data, dict):
-                    raise SatsatUnavailable(self.name, "응답 형식이 예상과 다릅니다.", status)
-                return data
+                return raw
             if status == 401:
                 raise SatsatAuthError(
                     self.name, "서비스 토큰이 거부되었습니다(폐기·오타 확인).", 401
@@ -347,6 +370,9 @@ class SatsatClient:
         assert last is not None
         raise last
 
+
+_IMG_RE = re.compile(r"^/img/[A-Za-z0-9_-]{8,128}$")
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 _DATE_RE = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
 

@@ -72,11 +72,21 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", s)
 
 
+# 모델이 문장 글에 후보 번호를 흘린 것 ('… 시행했습니다. (from: C14', '[C3, C4]') — 새솔도 예시
+_REF_TAG = re.compile(r"\s*[(\[]\s*(?:from\s*:?\s*)?C\d+(?:\s*[,·]\s*C\d+)*\s*[)\]]?"
+                      r"|\s*\(?\s*from\s*:.*$", re.I)  # fmt: skip
+
+
+def clean_text(text: str) -> str:
+    return " ".join(_REF_TAG.sub("", text).split())
+
+
 _HISTORY_RULES = "\n".join(
     [
         "지난 사건 섹션 규칙:",
         "- 후보는 근거 문서별로 묶여 있다. 문서(사건)마다 고르게 고르고,",
         f"  한 문서에서 최대 {MAX_PER_DOC}문장(주요 피해 1·대응 1).",
+        "- 사건 이름·기간을 문장 앞에 붙이지 않는다(후보에 없는 날짜가 섞인다).",
         "- 같은 사건의 보고가 여럿이면 가장 늦은 보고(최종보) 문장을 먼저 고른다.",
     ]
 )
@@ -181,7 +191,7 @@ def compose_section(
             for it in items if isinstance(items, list) else []:
                 if not isinstance(it, dict) or not isinstance(it.get("text"), str):
                     continue
-                text = " ".join(it["text"].split())[:MAX_SENTENCE_CHARS]
+                text = clean_text(it["text"])[:MAX_SENTENCE_CHARS]
                 refs = it.get("from") if isinstance(it.get("from"), list) else []
                 claims = list(
                     {r: by_id[r] for r in refs if isinstance(r, str) and r in by_id}.values()
@@ -271,7 +281,7 @@ def _compose_qa(
                 own = {c.id: c for c in groups[qi - 1][1]}  # 그 질문의 후보만 재료
                 refs = it.get("from") if isinstance(it.get("from"), list) else []
                 cs = list({r: own[r] for r in refs if isinstance(r, str) and r in own}.values())
-                text = " ".join(it["text"].split())[:MAX_SENTENCE_CHARS]
+                text = clean_text(it["text"])[:MAX_SENTENCE_CHARS]
                 if text and cs:
                     picked.append((qi - 1, text, cs))
         except ModelError:

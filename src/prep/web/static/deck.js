@@ -289,7 +289,7 @@ function liveBlock(live) {
       continue;
     }
     const state = q.status === "sent"
-      ? (q.purged ? `보관 기간이 지나 결과를 지웠습니다 (보낸 때 ${fmtTime(q.sent_at)})` : `보낸 때 ${fmtTime(q.sent_at)} · ${q.count}건`)
+      ? (q.purged ? `보관 기간이 지나 결과를 지웠습니다 (보낸 때 ${fmtTime(q.sent_at)})` : `보낸 때 ${fmtTime(q.sent_at)} · ${q.filtered || `${q.count}건`}`)
       : QSTATE[q.status] || q.status;
     rows.push(el("p", { class: "sent-words" },
       el("span", { class: "k", text: "외부 검색에 쓴 낱말" }), el("q", { text: q.text }),

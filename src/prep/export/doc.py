@@ -8,6 +8,10 @@
   공공 자료는 받은 본문 그대로 + 각주(기관·게시·수집 시각·링크).
 - 외부 자료 제목의 강조 태그·글자 참조는 그릴 때만 푼다(내용을 고치지 않음).
 - 확인 필요·결정 기록·출처 목록까지 화면과 같은 순서.
+- 각주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 각주 n)과 같음'. 끝의 출처 목록은 작은
+  글씨(small)로 서버까지 — 본문에 집중하게 (P-32, 사용자 2026-12-06).
+- 그림: 근거 쪽 중 샅샅이 그림·사진을 본 쪽(has_figure)을 섹션마다 하나, 전체 MAX_FIGURES장까지
+  섹션 끝에 넣는다(`figure_candidates`가 고르고, 이미지는 부르는 쪽이 샅샅에서 받아 넘긴다).
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, summary_source
+from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, filtered_note, summary_source
 from prep.agent.external import visible_external
 from prep.sources import CATALOG
 from prep.templates import QA_KEY, Template
@@ -26,7 +30,8 @@ KST = timezone(timedelta(hours=9))
 ROMAN = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ"]
 SERVER = {"fire": "화재 샅샅", "admin": "행정 샅샅"}
 TIER = {"R3": "공공 공식", "R4": "언론", "R5": "SNS"}
-BlockKind = Literal["title", "meta", "heading", "item", "sub", "note", "plain"]
+BlockKind = Literal["title", "meta", "heading", "item", "sub", "note", "plain", "small", "figure"]
+MAX_FIGURES = 4
 
 
 @dataclass
@@ -34,6 +39,7 @@ class Block:
     kind: BlockKind
     text: str
     notes: list[str] = field(default_factory=list)  # 이 문단 끝에 붙일 각주
+    image: bytes = b""  # figure: png 바이트 (text는 그림 설명 줄)
 
 
 @dataclass
@@ -64,10 +70,48 @@ def kst(iso: str) -> str:
         return ""
 
 
-def _ev_note(deck: Deck, eid: str) -> str:
+def _ev_note(deck: Deck, eid: str, *, full: bool = False) -> str:
+    """각주(짧게: 문서 이름·쪽) / 출처 목록(full: 서버까지)."""
     e = deck.evidence[eid]
     ai = " (AI 판독)" if e.ai_read else ""
-    return f"{e.title or '(제목 없음)'} {e.page_no}쪽 · {SERVER.get(e.server, e.server)}{ai}"
+    where = f" · {SERVER.get(e.server, e.server)}" if full else ""
+    return f"{e.title or '(제목 없음)'} {e.page_no}쪽{where}{ai}"
+
+
+def figure_candidates(deck: Deck) -> list[tuple[str, str]]:
+    """그림을 넣을 (섹션 key, 근거 id): 본문 섹션마다 문장 순서대로 처음 나오는 그림 쪽 하나,
+    전체 MAX_FIGURES개까지. 같은 쪽은 한 번만."""
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str, int]] = set()
+    for s in deck.sections:
+        if s.kind != "internal" or len(out) >= MAX_FIGURES:
+            continue
+        for x in s.sentences:
+            hit = next((e for e in x.evidence_ids if e in deck.evidence
+                        and deck.evidence[e].has_figure), None)  # fmt: skip
+            if hit is None:
+                continue
+            ev = deck.evidence[hit]
+            key = (ev.server, ev.doc_id, ev.page_no)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append((s.key, hit))
+            break
+    return out
+
+
+def _shorten_repeats(blocks: list[Block]) -> None:
+    """같은 각주가 다시 나오면 '앞 각주 n)과 같음' (한글 각주 번호는 넣은 차례대로 1부터)."""
+    first: dict[str, int] = {}
+    n = 0
+    for blk in blocks:
+        for i, note in enumerate(blk.notes):
+            n += 1
+            if note in first:
+                blk.notes[i] = f"앞 각주 {first[note]})과 같음"
+            else:
+                first[note] = n
 
 
 def _sentence(deck: Deck, x: Sentence, marker: str, source: str = "") -> Block:
@@ -77,7 +121,14 @@ def _sentence(deck: Deck, x: Sentence, marker: str, source: str = "") -> Block:
     return Block("item" if marker == "□" else "sub", f"{marker} {x.text}{mark}", notes)
 
 
-def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> ExportDoc:
+def build_export(
+    deck: Deck, t: Template | None, *, created_at: str = "",
+    figures: dict[str, bytes] | None = None,
+) -> ExportDoc:  # fmt: skip
+    """figures: 근거 id → png (figure_candidates 중 받은 것만). 없으면 그림 없이."""
+    figures = figures or {}
+    fig_of = {sec: eid for sec, eid in figure_candidates(deck) if eid in figures}
+    fig_no = 0
     b: list[Block] = []
     b.append(Block("title", deck.overview))
     made = kst(created_at)
@@ -133,6 +184,12 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
                     b.append(Block("plain", f"{NO_DATA_TEXT} — 회의 전에 답을 준비하세요"))
         elif s.sentences:
             b += [_sentence(deck, x, "○") for x in s.sentences]
+            if s.key in fig_of:
+                fig_no += 1
+                ev = deck.evidence[fig_of[s.key]]
+                cap = f"그림 {fig_no}. {ev.title or '(제목 없음)'} {ev.page_no}쪽"
+                b.append(Block("figure", cap,
+                               image=figures[fig_of[s.key]]))  # fmt: skip
         elif s.status == "blocked":
             b.append(Block("plain", "필요한 정보가 개요에 없어 찾지 않았습니다."))
         else:
@@ -151,9 +208,10 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
     heading("출처")
     if used:
         for i, e in enumerate(used, 1):
-            b.append(Block("plain", f"{i}. {_ev_note(deck, e.id)}"))
+            b.append(Block("small", f"{i}. {_ev_note(deck, e.id, full=True)}"))
     else:
         b.append(Block("plain", "본문에 쓴 근거가 없습니다."))
+    _shorten_repeats(b)
     return ExportDoc(deck.overview, b)
 
 
@@ -169,6 +227,8 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
                              "밖으로 보내지 않음)"))  # fmt: skip
         elif q.status == "sent":
             gone = " — 보관 기간이 지나 결과를 지움" if q.purged else ""
+            if not gone and (f := filtered_note(q)):
+                gone = f" — {f}"
             out.append(Block("note", f"※ 외부 검색에 쓴 낱말 '{q.text}' ({label}, "
                              f"보낸 때 {kst(q.sent_at)}){gone}"))  # fmt: skip
     items = sorted(visible_external(t, deck), key=lambda x: x.published_at, reverse=True)

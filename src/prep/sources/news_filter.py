@@ -1,0 +1,85 @@
+"""질의형 뉴스 결과 거르기 (P-32, 사용자 2026-12-06 "그대로 가져오지 말고 어느 정도 걸러").
+
+네이버 약관상 결과를 LLM에 넣을 수 없으므로(P-09) **규칙으로만** 고른다. 기사 글은 고치지 않는다.
+- 관련 낮음: 제목·요약에 검색 낱말이 충분히 없음(낱말 2개 이상이면 2개 이상, 1개면 그 1개)
+- 중복: 같은 소식을 여러 언론이 낸 것(제목 두 글자 묶음 겹침 ≥ DUP_SIMILARITY) → 먼저 온 하나만
+- 오래됨: 게시 시각이 MAX_AGE_DAYS보다 오래됨(시각 모르면 둔다)
+- 남은 것 중 MAX_KEEP건까지
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from prep.agent.deck import ExternalItem
+
+MAX_KEEP = 5
+MAX_AGE_DAYS = 14
+DUP_SIMILARITY = 0.5
+
+_TAG = re.compile(r"</?b>|&[a-z#0-9]+;", re.I)
+_BRACKET = re.compile(r"\[[^\]]{0,12}\]|【[^】]{0,12}】|\([^)]{0,12}\)")
+_KEEP_CHARS = re.compile(r"[^0-9A-Za-z가-힣]")
+
+
+@dataclass
+class NewsFilterResult:
+    kept: list[ExternalItem]
+    dropped: dict[str, int] = field(default_factory=dict)  # 관련 낮음·중복·오래됨·많음 → 건수
+
+
+def _plain(s: str) -> str:
+    return _TAG.sub("", s or "")
+
+
+def _bigrams(title: str) -> set[str]:
+    t = _KEEP_CHARS.sub("", _BRACKET.sub("", _plain(title)))
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+def _similar(a: set[str], b: set[str]) -> bool:
+    if not a or not b:
+        return False
+    return len(a & b) / len(a | b) >= DUP_SIMILARITY
+
+
+def _old(published_at: str, now: datetime) -> bool:
+    try:
+        t = datetime.fromisoformat(published_at)
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        return False
+    return now - t > timedelta(days=MAX_AGE_DAYS)
+
+
+def filter_news(items: list[ExternalItem], query: str, now: datetime) -> NewsFilterResult:
+    """items는 받은 차례(최신 먼저) 그대로. query는 보낸 검색어(공개 낱말)."""
+    words = [w for w in dict.fromkeys(_KEEP_CHARS.sub("", w) for w in query.split()) if len(w) >= 2]
+    need = min(2, len(words))
+    res = NewsFilterResult([])
+
+    def drop(why: str) -> None:
+        res.dropped[why] = res.dropped.get(why, 0) + 1
+
+    seen: list[set[str]] = []
+    for x in items:
+        text = _plain(x.title) + " " + _plain(x.description)
+        if need and sum(1 for w in words if w in text) < need:
+            drop("관련 낮음")
+            continue
+        if x.published_at and _old(x.published_at, now):
+            drop("오래됨")
+            continue
+        grams = _bigrams(x.title)
+        if any(_similar(grams, g) for g in seen):
+            drop("중복")
+            continue
+        if len(res.kept) >= MAX_KEEP:
+            drop("많음")
+            continue
+        seen.append(grams)
+        res.kept.append(x)
+    return res

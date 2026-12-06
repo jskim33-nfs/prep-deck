@@ -247,6 +247,16 @@ def _value_question(
                     options, default, 1, item=item, affects=[sec.key])  # fmt: skip
 
 
+# 시군구까지인 지역 칸에서 읍·면·동·리로만 갈린 대상은 묻지 않는다 — 가람 국가산단 예시에서
+# '윤슬동, 미르동 …'이 지역 갈림 카드로 떴다 (P-32)
+_SUB_PLACE = re.compile(r"[가-힣]{1,6}(?:읍|면|동|리)(?![가-힣])")
+_DISTRICT = re.compile(r"[가-힣]{1,8}(?:시|군|구|도)(?![가-힣])")
+
+
+def _below_district(name: str) -> bool:
+    return bool(_SUB_PLACE.search(name)) and not _DISTRICT.search(name)
+
+
 def _target_question(
     sec: DeckSection, raw: dict, by_id: dict[str, Claim], dim: str
 ) -> Question | None:
@@ -258,6 +268,8 @@ def _target_question(
         name = " ".join(str(tr.get("name", "")).split())[:30]
         claims = [c for c in _valid_claims(tr.get("claims"), by_id) if c.id not in used]
         if len(_flat(name)) < 2 or not claims:
+            continue
+        if "시군구" in dim and _below_district(name):
             continue
         if not any(_flat(name) in _flat(c.text) for c in claims):
             continue  # 대상 이름이 후보에 없음
@@ -408,6 +420,15 @@ def add_questions(deck: Deck, qs: list[Question]) -> None:
         deck.questions.append(q)
 
 
+def _drop_redundant_notices(deck: Deck, new: list[Question]) -> list[Question]:
+    """지난 사건 섹션의 '출처별로 모두 넣음' 안내(P-29)는, 같은 항목을 다른 섹션에서 카드로
+    묻고 있으면 뺀다 — 같은 항목 이름이 질문과 안내로 두 번 보이던 것(새솔도 '고립 마을 수')."""
+    asked = {_flat(q.item) for q in [*deck.questions, *new]
+             if q.kind == "값갈림" and not q.notice and q.item}  # fmt: skip
+    return [q for q in new
+            if not (q.notice and q.default == ALL and _flat(q.item) in asked)]  # fmt: skip
+
+
 def run_checkpoint(t: Template, deck: Deck, plan: Plan | None, model: JsonModel | None) -> int:
     """아직 점검하지 않은 섹션을 점검해 질문을 더하고 기본값을 적용한다. 더한 질문 수."""
     new = _slot_questions(t, deck, plan)
@@ -417,6 +438,7 @@ def run_checkpoint(t: Template, deck: Deck, plan: Plan | None, model: JsonModel 
         if model is not None:
             new += _section_splits(t, deck, sec, model)
         sec.checked = True
+    new = _drop_redundant_notices(deck, new)
     add_questions(deck, new)
     for sec in deck.sections:
         sec.excluded = _excluded_by(deck, sec.key)
