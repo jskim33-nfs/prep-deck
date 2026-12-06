@@ -23,6 +23,12 @@ slots:
   - key: stage
     label: 대응 단계
     hint: "중대본 1~3단계, 주의·경계·심각 등. 개요에 없으면 비움"
+  - key: substance            # 화학사고일 때만 묻는다 — 물질에 따라 매뉴얼·대피 반경이 달라짐 (평가 n02)
+    label: 누출 물질
+    ask_if_missing: true
+    ask_when: disaster_kind
+    ask_when_terms: [화학, 누출, 유출, 가스]
+    hint: "개요에 적힌 물질 이름 그대로 (예: 염소, 암모니아). '미상'이거나 없으면 비움"
 
 sections:
   - key: current
@@ -45,7 +51,7 @@ sections:
   - key: manual
     title: 매뉴얼의 현 단계 할 일
     queries:
-      - "{disaster_kind} 위기관리 매뉴얼 {stage} 조치사항"
+      - "{disaster_kind} {substance} 위기관리 매뉴얼 {stage} 조치사항"
   - key: messages
     title: 재난문자·보도자료 문구 예
     queries:

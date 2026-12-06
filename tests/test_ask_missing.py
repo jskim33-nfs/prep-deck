@@ -127,6 +127,24 @@ def test_vehicle_questions_only_for_vehicles() -> None:
     assert qs["model"].free_text and "recall" in qs["model"].affects
 
 
+def test_substance_asked_only_for_chemical_leaks() -> None:
+    """재난 틀: 누출 물질은 화학사고일 때만 묻고, 매뉴얼 섹션에 영향 (평가 n02)."""
+    dis = load_templates(REPO_ROOT / "templates")["disaster-meeting"]
+    secs = [DeckSection(s.key, s.title, s.kind) for s in dis.sections]
+
+    def deck(kind: str) -> Deck:
+        slots = {s.key: "" for s in dis.slots} | {"disaster_kind": kind, "region": "가람시"}
+        return Deck(dis.name, dis.title, "ov", slots, list(secs))
+
+    d = deck("화학물질 누출")
+    run_checkpoint(dis, d, None, None)
+    q = next(q for q in d.questions if q.slot == "substance")
+    assert q.kind == "부족" and q.affects == ["manual"]
+    d = deck("태풍")
+    run_checkpoint(dis, d, None, None)
+    assert not any(q.slot == "substance" for q in d.questions)
+
+
 def test_choice_answer_fills_slot_and_unknown_defaults() -> None:
     deck = _fire_deck({"place": "지하주차장", "product": "승용차"})
     run_checkpoint(FIRE, deck, None, None)
