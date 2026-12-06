@@ -555,7 +555,8 @@ def create_app(ctx: PrepContext) -> FastAPI:
         if ctx.exporter is None:
             raise HTTPException(503, NO_EXPORT)
         # 근거 쪽 글(원문 발췌)·그림 (P-32·P-33)
-        pages, figures = fetch_material(job.deck, ctx.runner.pool, user)
+        pages, figures = fetch_material(job.deck, ctx.runner.pool, user,
+                                        ctx.runner.model_factory())  # fmt: skip
         t = ctx.templates.get(job.deck.template)
         doc = build_export(job.deck, t, created_at=meta["created_at"],
                            pages=pages, figures=figures)  # fmt: skip

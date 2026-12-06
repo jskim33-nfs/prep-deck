@@ -5,7 +5,8 @@
   (근거 없는 문장 금지)을 지킨다. 맞는 대목이 충분히 겹치지 않으면 넣지 않는다.
 - 그림 고르기(`pick_figures`): 샅샅이 그림·사진을 본 근거 쪽 중, 그림 설명이 그 쪽을 근거로 쓴
   문장·개요 칸과 낱말이 겹치는 것만. 현장 사진·도면을 표보다 먼저. 섹션마다 MAX_PER_SECTION장,
-  한 문서에서 MAX_PER_DOC장, 덱 전체 MAX_FIGURES장까지.
+  한 문서에서 MAX_PER_DOC장, 덱 전체 MAX_FIGURES장까지. 규칙을 통과한 후보는 로컬 모델이 그림
+  설명 글로 덱 주제에 맞는지 한 번 더 본다(`judge_figures`, 안 맞으면 빼고 다음 후보로).
 - 파일 이름(`export_name`): 틀의 file_name(공개 칸만)으로 짧게 — '김치냉장고 화재 감식자료_261207'.
 
 순수 함수(샅샅 호출 없음). 쪽 글·그림 설명은 부르는 쪽(`export.figures`)이 샅샅 API로 받아 넘긴다.
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from prep.agent.deck import Deck, Sentence
+from prep.models import JsonModel, ModelError
 from prep.templates import QA_KEY, Template
 
 KST = timezone(timedelta(hours=9))
@@ -186,8 +188,23 @@ def _fig_rank(figure: str, terms: set[str], own_doc: bool = False) -> tuple[int,
     return photo, hit
 
 
-def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]:
-    """섹션 key → 넣을 근거 id (문장 순서대로 후보를 모아 관련도 순)."""
+def figure_candidates(deck: Deck, pages: dict[str, PageInfo]) -> list[str]:
+    """낱말 규칙을 통과한 그림 후보 전부(장수 제한 전) — 모델 주제 판정에 넘길 것."""
+    out: list[str] = []
+    for eids in pick_figures(deck, pages, unlimited=True).values():
+        out += [e for e in eids if e not in out]
+    return out
+
+
+def pick_figures(
+    deck: Deck,
+    pages: dict[str, PageInfo],
+    allow: set[str] | None = None,
+    *,
+    unlimited: bool = False,
+) -> dict[str, list[str]]:
+    """섹션 key → 넣을 근거 id (문장 순서대로 후보를 모아 관련도 순).
+    allow: 이 근거만(모델 주제 판정을 통과하고 받아 온 그림). unlimited: 장수 제한 없이."""
     out: dict[str, list[str]] = {}
     seen: set[tuple[str, str, int]] = set()
     per_doc: dict[tuple[str, str], int] = {}
@@ -203,6 +220,8 @@ def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]
                 p = pages.get(eid)
                 if ev is None or p is None or not ev.has_figure or not p.figure.strip():
                     continue
+                if allow is not None and eid not in allow:
+                    continue
                 key = (ev.server, ev.doc_id, ev.page_no)
                 if key in seen or any(c[2] == eid for c in cands):
                     continue
@@ -215,6 +234,9 @@ def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]
         for _, _, eid in cands:
             ev = deck.evidence[eid]
             doc = (ev.server, ev.doc_id)
+            if unlimited:
+                out.setdefault(s.key, []).append(eid)
+                continue
             if total >= MAX_FIGURES or len(out.get(s.key, [])) >= limit:
                 break
             if per_doc.get(doc, 0) >= MAX_PER_DOC:
@@ -223,6 +245,63 @@ def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]
             seen.add((ev.server, ev.doc_id, ev.page_no))
             out.setdefault(s.key, []).append(eid)
             total += 1
+    return out
+
+
+# 문장은 실측으로 골랐다(2026-12-07, 예시 덱 6개): '판단이 서지 않으면 true'·'같은 지역'을 넣으면
+# 제품인증 안내 그림을 통과시키고 전기차 충돌 영상을 뺐다. 대상(about)을 먼저 적게 하면 안정적
+FIT_SYSTEM = (
+    "회의 개요의 주제와 같은 종류의 사고·재난·제품·현장을 다룬 그림만 참고 그림으로 맞다(true). "
+    "주제와 다른 제품이나 다른 종류의 일을 다룬 그림은 false. "
+    "그림마다 먼저 다루는 대상(about)을 짧게 적어라."
+)
+FIT_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "fits": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "about": {"type": "string"},
+                    "fits": {"type": "boolean"},
+                },
+                "required": ["n", "about", "fits"],
+            },
+        }
+    },
+    "required": ["fits"],
+}
+FIT_DESC_CHARS = 400
+
+
+def judge_figures(
+    deck: Deck, pages: dict[str, PageInfo], eids: list[str], model: JsonModel | None
+) -> set[str]:
+    """로컬 모델이 덱 주제와 안 맞는다고 본 그림 후보(뺄 것). 그림 설명 글로 한 번에 묻는다
+    (이미지를 직접 보이면 쪽 전체 렌더라 판정이 들쭉날쭉 — 2026-12-07 실측). 모델이 없거나
+    실패하면 아무것도 빼지 않는다(낱말 규칙 결과 그대로)."""
+    if model is None or not eids:
+        return set()
+    lines = []
+    for n, eid in enumerate(eids, 1):
+        ev = deck.evidence[eid]
+        desc = " ".join(pages[eid].figure.split())[:FIT_DESC_CHARS]
+        lines.append(f"{n}. 문서 '{ev.title}' {ev.page_no}쪽: {desc}")
+    user = f"회의 개요: {deck.overview}\n\n그림 목록:\n" + "\n".join(lines)
+    try:
+        got = model.generate_json(FIT_SYSTEM, user, FIT_SCHEMA)
+    except ModelError:
+        return set()
+    out: set[str] = set()
+    for item in got.get("fits", []) if isinstance(got, dict) else []:
+        try:
+            n, fits = int(item["n"]), item["fits"]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if fits is False and 1 <= n <= len(eids):
+            out.add(eids[n - 1])
     return out
 
 

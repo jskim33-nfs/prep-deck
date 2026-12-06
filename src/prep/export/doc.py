@@ -136,7 +136,7 @@ def build_export(
     """pages: 근거 id → 쪽 글·그림 설명(원문 발췌·그림 고르기용) · figures: 근거 id → png
     (pick_figures 중 받은 것). 없으면 발췌·그림 없이."""
     pages, figures = pages or {}, figures or {}
-    fig_of = pick_figures(deck, pages)
+    fig_of = pick_figures(deck, pages, set(figures))  # 받아 온(주제 판정 통과) 그림으로만
     fig_no = 1
     b: list[Block] = []
     b.append(Block("title", deck.overview))

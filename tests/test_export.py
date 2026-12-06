@@ -250,6 +250,28 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
     deck.evidence[eid].title = "새솔도 대설 상황보고(최종보)"
     assert pick_figures(deck, site) == {x.section: [eid]}
     deck.evidence[eid].title = title
+    # 로컬 모델의 주제 판정: false면 빼고, 실패·모델 없음이면 규칙 결과 그대로
+    from prep.export.material import figure_candidates, judge_figures
+    from prep.models import ModelError
+
+    class Judge:
+        def __init__(self, ans: object) -> None:
+            self.ans, self.user = ans, ""
+
+        def generate_json(self, system: str, user: str, schema: dict) -> dict:
+            self.user = user
+            if isinstance(self.ans, Exception):
+                raise self.ans
+            return self.ans  # type: ignore[return-value]
+
+    cands = figure_candidates(deck, pages)
+    assert cands == [eid]
+    j = Judge({"fits": [{"n": 1, "fits": False}]})
+    assert judge_figures(deck, pages, cands, j) == {eid} and deck.overview in j.user
+    assert judge_figures(deck, pages, cands, Judge({"fits": [{"n": 9, "fits": False}]})) == set()
+    assert judge_figures(deck, pages, cands, Judge(ModelError("x"))) == set()
+    assert judge_figures(deck, pages, cands, None) == set()
+    assert pick_figures(deck, pages, set(cands) - {eid}) == {}
 
     buf = io.BytesIO()
     Image.new("RGB", (800, 1200), "white").save(buf, format="PNG")

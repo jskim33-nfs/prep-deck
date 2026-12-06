@@ -15,7 +15,8 @@ import logging
 
 from prep.agent.deck import Deck
 from prep.client.satsat import SatsatError, SatsatPool
-from prep.export.material import PageInfo, pick_figures
+from prep.export.material import PageInfo, figure_candidates, judge_figures, pick_figures
+from prep.models import JsonModel
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +40,10 @@ def to_png(data: bytes, max_px: int = MAX_PX) -> bytes:
 
 
 def fetch_material(
-    deck: Deck, pool: SatsatPool, user: str
+    deck: Deck, pool: SatsatPool, user: str, model: JsonModel | None = None
 ) -> tuple[dict[str, PageInfo], dict[str, bytes]]:
-    """(근거 id → 쪽 글·그림 설명, 근거 id → png). 덱 문장이 쓴 근거만."""
+    """(근거 id → 쪽 글·그림 설명, 근거 id → png). 덱 문장이 쓴 근거만.
+    model: 그림 후보의 주제 판정(로컬, `judge_figures`). 없으면 낱말 규칙만."""
     pages: dict[str, PageInfo] = {}
     images: dict[str, str] = {}
     failed = 0
@@ -55,7 +57,9 @@ def fetch_material(
         if p.image:
             images[ev.id] = p.image
     figures: dict[str, bytes] = {}
-    for eids in pick_figures(deck, pages).values():
+    cands = figure_candidates(deck, pages)
+    off = judge_figures(deck, pages, cands, model)
+    for eids in pick_figures(deck, pages, set(cands) - off).values():
         for eid in eids:
             if eid not in images:
                 continue
@@ -64,5 +68,6 @@ def fetch_material(
                 figures[eid] = to_png(pool.get(ev.server).image(images[eid], user=user))
             except (SatsatError, ValueError, KeyError):
                 failed += 1
-    log.info("내보내기 재료 쪽 %d 그림 %d 실패 %d", len(pages), len(figures), failed)
+    log.info("내보내기 재료 쪽 %d 그림 후보 %d 주제 밖 %d 넣음 %d 실패 %d",
+             len(pages), len(cands), len(off), len(figures), failed)  # fmt: skip
     return pages, figures
