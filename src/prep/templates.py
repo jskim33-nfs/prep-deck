@@ -34,6 +34,8 @@ RESERVED_SECTIONS = frozenset({"meeting", "summary", "qa", "check", "sources"})
 MAX_QUESTIONS_LIMIT = 3  # PRD: 한 번에 최대 3개
 MAX_QUERIES_PER_SECTION = 3  # ARCHITECTURE 4: 섹션당 1~3개
 MAX_RECENT_DAYS = 365  # 섹션 recent_days 상한
+MAX_PICK_DOCS = 3  # 섹션 pick_docs 상한 (문서마다 샅샅 답변 한 번)
+DEFAULT_DOC_QUESTION = "{title}의 주요 내용은?"
 # 예상 질문과 답 (PRD 5절 5번): 틀의 `qa:`가 있으면 코드가 실시간 구획 뒤에 붙이는 공통 섹션
 QA_KEY = "qa"
 QA_TITLE = "예상 질문과 답"
@@ -122,6 +124,11 @@ class Section:
     # 지난 사건 자료를 모으는 섹션(과거 대응 등). 이번 사건 자료(recent_days 섹션)가 비면
     # 핵심 요약에 이 섹션 문장은 1개까지만 — 지난 사건 숫자가 이번 일처럼 요약 맨 위에 오지 않게
     history: bool = False
+    # 검색 상위 문서를 골라 그 제목으로 다시 묻기 (P-28). 문서 이름을 나열한 질의는 샅샅 답변이
+    # 못 만들고, 답변은 상위 근거 중 한두 문서만 쓴다 → 검색이 찾은 문서를 제목으로 콕 집어 묻는다.
+    # 같은 보고 묶음(1보·2보·최종보)은 최종보 하나만. 0 = 안 함
+    pick_docs: int = 0
+    doc_question: str = ""  # 고른 문서에 물을 질문 틀, {title} 하나 (기본 DEFAULT_DOC_QUESTION)
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -263,6 +270,8 @@ def _build(raw: dict, fname: str) -> Template:
                 target_split=bool(s.get("target_split", True)),
                 recent_days=int(s.get("recent_days") or 0),
                 history=bool(s.get("history", False)),
+                pick_docs=int(s.get("pick_docs") or 0),
+                doc_question=str(s.get("doc_question") or ""),
             )
             for s in need(raw, "sections", "최상위")
         )
@@ -348,6 +357,10 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             raise bad(f"섹션 '{s.key}'의 하위 질문은 {MAX_QUERIES_PER_SECTION}개까지입니다.")
         if not 0 <= s.recent_days <= MAX_RECENT_DAYS or (s.recent_days and s.kind == "live"):
             raise bad(f"섹션 '{s.key}'의 recent_days는 내부 섹션에만 0~{MAX_RECENT_DAYS}일입니다.")
+        if not 0 <= s.pick_docs <= MAX_PICK_DOCS or (s.pick_docs and s.kind == "live"):
+            raise bad(f"섹션 '{s.key}'의 pick_docs는 내부 섹션에만 0~{MAX_PICK_DOCS}개입니다.")
+        if s.doc_question and (not s.pick_docs or _doc_q_names(s.doc_question, fname) != ["title"]):
+            raise bad(f"섹션 '{s.key}'의 doc_question은 pick_docs와 함께, 자리는 {{title}} 하나만.")
         if s.history and (s.kind == "live" or s.recent_days):
             raise bad(f"섹션 '{s.key}'의 history는 recent_days 없는 내부 섹션에만 둡니다.")
         for q in s.queries:
@@ -417,6 +430,10 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
         qa = Section(QA_KEY, QA_TITLE, "internal", t.qa, note=QA_NOTE, target_split=False)
         sections = (*sections, qa)
     return Template(**{**t.__dict__, "sections": sections, "source_path": path})
+
+
+def _doc_q_names(q: str, fname: str) -> list[str]:
+    return _placeholders(q, fname)
 
 
 def _placeholders(q: str, fname: str) -> list[str]:

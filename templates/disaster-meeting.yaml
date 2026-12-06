@@ -36,6 +36,8 @@ sections:
     title: 과거 유사 재난 대응
     target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음
     history: true         # 지난 사건 자료 → '현재 상황'이 비면 핵심 요약에 1문장까지만
+    pick_docs: 2          # 검색 상위 지난 사건 보고 2건(묶음마다 최종보)을 제목으로 다시 묻기 (P-28)
+    doc_question: "{title}의 주요 피해와 대응 내용은?"
     queries:
       - "{region} {disaster_kind} 상황보고 최종보"
       - "{disaster_kind} 대응 결과 보도자료"

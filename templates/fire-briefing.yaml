@@ -73,9 +73,13 @@ sections:
       - "{place} {ignition} 발화 시 전기적 특이점"
       - "{product} {ignition} 발화 가설 감식 방법"
     note: "가설마다 현장에서 볼 것을 SOP 근거로. 원인을 판정하지 않는다"
+    pick_docs: 2          # 검색 상위 SOP·자료 2건을 제목으로 다시 묻기 (P-28)
+    doc_question: "{title}에서 현장 감식 때 확인할 점은?"
   - key: cases
     title: 유사 감정 사례
     target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음
+    pick_docs: 2          # 검색 상위 사례 2건을 제목으로 다시 묻기 (P-28)
+    doc_question: "{title} 사례의 주요 내용은?"
     satsat: [fire]
     queries:
       - "{maker} {vehicle_type} {product} 화재 감정 사례"

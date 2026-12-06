@@ -23,7 +23,7 @@ from typing import Literal
 
 from prep.agent.intake import scrub_public
 from prep.models import JsonModel, ModelError
-from prep.templates import MAX_QUERIES_PER_SECTION, Template
+from prep.templates import DEFAULT_DOC_QUESTION, MAX_QUERIES_PER_SECTION, Template
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,10 @@ class SectionPlan:
     queries: list[SubQuery] = field(default_factory=list)
     blocked_by: list[str] = field(default_factory=list)  # 비어서 틀 질문을 막은 칸
     recent_days: int = 0  # 틀 섹션 recent_days — 이보다 오래된 문서만 근거면 후보에서 뺌
+    pick_docs: int = 0  # 검색 상위 문서를 골라 제목으로 다시 묻기 (P-28)
+    doc_question: str = ""  # 고른 문서에 물을 질문 틀 ({title})
+    # 지난 사건 섹션(history): 문서를 고를 때 이보다 최근 문서(이번 사건 보고)는 뺀다
+    older_days: int = 0
 
 
 @dataclass
@@ -160,6 +164,7 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
             log.info("plan 모델 실패 → 틀 질문만")
 
     sections: list[SectionPlan] = []
+    older = max((x.recent_days for x in t.sections), default=0)  # 이번 사건 기간
     for s in t.sections:
         if s.kind == "live":
             sections.append(SectionPlan(s.key, s.title, "live", ()))
@@ -180,7 +185,9 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
             qs.append(SubQuery(q, "model"))
         blocked = [] if qs else _empty_slots(t, slots, s.key)
         sections.append(SectionPlan(s.key, s.title, "internal", s.servers(t.satsat), qs, blocked,
-                                    s.recent_days))  # fmt: skip
+                                    s.recent_days, s.pick_docs,
+                                    (s.doc_question or DEFAULT_DOC_QUESTION) if s.pick_docs else "",
+                                    older if s.history else 0))  # fmt: skip
     plan = Plan(sections, model_ok)
     log.info("plan 섹션 %d, 하위 질문 %d", len(sections), plan.query_count)
     return plan
@@ -252,6 +259,9 @@ def plan_from_dict(raw: dict) -> Plan:
                 [SubQuery(q["text"], q["origin"]) for q in s["queries"]],
                 list(s["blocked_by"]),
                 int(s.get("recent_days", 0)),
+                int(s.get("pick_docs", 0)),
+                str(s.get("doc_question", "")),
+                int(s.get("older_days", 0)),
             )  # fmt: skip
             for s in raw["sections"]
         ],

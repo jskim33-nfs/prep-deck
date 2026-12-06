@@ -6,6 +6,10 @@
 - 샅샅 문장·근거는 내부 자료다: 외부 커넥터로 넘기는 경로가 없다(sources/query.py는 칸만 받음).
 - 틀 섹션에 recent_days가 있으면(예: '현재 상황') 그보다 오래된 문서(샅샅 문서 날짜, D-46)는
   근거로 쓰지 않는다 — 같은 지역 지난 사건 보고를 지금 일처럼 쓰지 않게. 날짜 모르는 문서는 둔다.
+- 틀 섹션에 pick_docs가 있으면(P-28) 하위 질문들로 샅샅을 검색해 상위 문서를 고르고, 그 제목으로
+  다시 묻는다. 문서 이름을 나열한 질의는 답변이 안 나오고, 답변은 상위 근거 중 한두 문서만 쓰기
+  때문. 같은 보고 묶음(1보·2보·최종보)은 최종보 하나만, 지난 사건 섹션은 이번 사건 기간 문서를 뺀다.
+  문서 제목은 샅샅 내부 자료라 샅샅에만 다시 보낸다(외부 질의어 재료가 아님).
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ from datetime import date, timedelta
 
 from prep.agent.deck import Claim, DeckSection, Evidence
 from prep.agent.plan import Plan, SectionPlan
-from prep.client.satsat import Answer, SatsatPool
+from prep.client.satsat import Answer, SatsatError, SatsatPool, SearchHit
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +125,93 @@ def _ask(
     return got, len(m.errors)
 
 
+_REPORT = re.compile(r"\((?:최종|확정|\d+\s*차?)\s*보?\)|최종보|확정보|\d+\s*보(?![가-힣])")
+_DATE_PREFIX = re.compile(r"^\s*\d{6,8}\s*[_\s]")
+PICK_SEARCH_K = 15  # 문서 고르기: 하위 질문마다 검색 상위 몇 개를 볼지
+
+
+def series_key(title: str) -> str:
+    """같은 보고 묶음 열쇠 — 날짜 머리('250720_')·보고 차수('(2보)'·'(최종보)')를 뗀 제목."""
+    t = _DATE_PREFIX.sub("", title)
+    return re.sub(r"[\s_]+", "", _REPORT.sub("", t))
+
+
+def report_rank(title: str) -> int:
+    """보고 차수 순서: 최종보 1000 · 확정 900 · n보 n · 그 밖 -1."""
+    if "최종" in title:
+        return 1000
+    if "확정" in title:
+        return 900
+    m = re.search(r"(\d+)\s*보(?![가-힣])", _DATE_PREFIX.sub("", title))
+    return int(m.group(1)) if m else -1
+
+
+def pick_documents(
+    hits: list[SearchHit], n: int, *, skip_docs: set[str], cutoff: date | None = None,
+    newer_than: date | None = None,
+) -> list[SearchHit]:  # fmt: skip
+    """검색 결과(이미 순위대로)에서 다시 물을 문서 n개. 같은 문서·같은 판 묶음(group)·같은 보고
+    묶음은 하나만 — 묶음 안에서는 가장 늦은 보고(최종보). 관련 낮음·이미 쓴 문서는 뺀다.
+    cutoff: 이보다 오래된 문서 뺌(최근 섹션) · newer_than: 이보다 최근 문서 뺌(지난 사건 섹션)."""
+    series: dict[str, SearchHit] = {}
+    order: list[str] = []
+    seen_groups: set[str] = set()
+    for h in hits:
+        if h.low or h.doc_id in skip_docs or _stale(h.doc_date, cutoff):
+            continue
+        end = period_end(h.doc_date)
+        if newer_than is not None and end is not None and end >= newer_than:
+            continue
+        key = series_key(h.title) or h.doc_id
+        best = series.get(key)
+        if best is None:
+            if h.group and h.group in seen_groups:
+                continue
+            series[key] = h
+            order.append(key)
+        elif report_rank(h.title) > report_rank(best.title):
+            series[key] = h
+        if h.group:
+            seen_groups.add(h.group)
+    return [series[k] for k in order[:n]]
+
+
+def _pick_and_ask(
+    sec: DeckSection, sp: SectionPlan, pool: SatsatPool, reg: EvidenceRegistry, user: str,
+    cutoff: date | None, today: date,
+) -> int:  # fmt: skip
+    """검색 상위 문서를 골라 제목으로 다시 묻는다. 다시 물은 수. 덧붙이는 단계라 여기서 난 샅샅
+    오류는 섹션 오류로 적지 않는다(서버 장애는 본 하위 질문에서 이미 잡힘)."""
+    newer_than = today - timedelta(days=sp.older_days) if sp.older_days else None
+    asked = errors = 0
+    for server in sp.servers:
+        merged: dict[str, SearchHit] = {}
+        for q in sp.queries:  # 하위 질문마다 검색 → 문서별 가장 좋은 순위로 합침
+            try:
+                res = pool.get(server).search(q.text, user=user, k=PICK_SEARCH_K)
+            except SatsatError:
+                errors += 1
+                break
+            for h in res.hits:
+                if h.doc_id not in merged or h.rank < merged[h.doc_id].rank:
+                    merged[h.doc_id] = h
+        hits = sorted(merged.values(), key=lambda h: h.rank)
+        used = {reg.items[e].doc_id for c in sec.claims for e in c.evidence_ids if e in reg.items}
+        for h in pick_documents(hits, sp.pick_docs, skip_docs=used, cutoff=cutoff,
+                                newer_than=newer_than):  # fmt: skip
+            q = sp.doc_question.format(title=h.title.strip())
+            try:
+                ans = pool.get(server).answer(q, user=user)
+            except SatsatError:
+                errors += 1
+                continue
+            _add_answer(sec, ans, reg, cutoff=cutoff)
+            asked += 1
+    if errors:
+        log.info("research %s 문서 고르기 샅샅 오류 %d", sp.key, errors)
+    return asked
+
+
 def research_section(
     sp: SectionPlan,
     pool: SatsatPool,
@@ -163,11 +254,15 @@ def research_section(
         failed += bad
         if got:
             sec.retry_found += 1
+    picked = 0
+    if sp.pick_docs and failed < tried:
+        picked = _pick_and_ask(sec, sp, pool, reg, user, cutoff, today or date.today())
     if not sec.claims:
         sec.status = "failed" if tried and failed == tried else "no_data"
-    log.info("research %s 질문 %d 후보 %d 서버오류 %d 다시물음 %d(찾음 %d) 지난문서 %d",
+    log.info("research %s 질문 %d 후보 %d 서버오류 %d 다시물음 %d(찾음 %d) 지난문서 %d "
+             "문서골라물음 %d",
              sp.key, len(sp.queries), len(sec.claims), failed, sec.retried,
-             sec.retry_found, sec.stale)  # fmt: skip
+             sec.retry_found, sec.stale, picked)  # fmt: skip
     return sec
 
 
