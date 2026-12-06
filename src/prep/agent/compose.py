@@ -8,6 +8,9 @@
 - 후보 하나를 고치지 않고 그대로 쓴 원문 인용만 quote로 남긴다(다듬으면 summary).
 - 모델이 실패하면 후보를 그대로(최대 MAX_SENTENCES) 쓴다. 후보가 없으면 "자료에서 확인되지 않음".
 - 핵심 요약은 검증을 통과한 문장 중에서 번호로 고르기만 한다(다시 쓰지 않음).
+- 지난 사건 섹션(틀 history)은 후보를 근거 문서별로 묶어 보여 주고, 한 문서에서 최대
+  MAX_PER_DOC문장·최종보 문서는 하나 이상 들어가게 코드가 맞춘다(P-30). 한 보도자료에서 4문장을
+  고르고 최종보는 빠진 적이 있다(n03, 2026-12-06). 문서 이름은 로컬 모델에만 들어간다.
 """
 
 from __future__ import annotations
@@ -15,7 +18,8 @@ from __future__ import annotations
 import logging
 import re
 
-from prep.agent.deck import Claim, Deck, DeckSection, Sentence
+from prep.agent.deck import Claim, Deck, DeckSection, Evidence, Sentence
+from prep.agent.research import report_rank
 from prep.models import JsonModel, ModelError
 from prep.templates import MAX_QUERIES_PER_SECTION, QA_KEY, Template
 
@@ -25,6 +29,7 @@ MAX_SENTENCES = 6
 MAX_SUMMARY = 5
 MAX_HISTORY_IN_SUMMARY = 1  # 이번 사건 자료가 없을 때 요약에 넣는 지난 사건 문장 수
 MAX_CLAIMS_TO_MODEL = 24
+MAX_PER_DOC = 2  # 지난 사건 섹션: 한 근거 문서에서 고르는 문장 수
 MAX_SENTENCE_CHARS = 300
 
 _SCHEMA = {
@@ -67,7 +72,19 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", s)
 
 
-def _user(t: Template, sec: DeckSection, slots: dict[str, str]) -> str:
+_HISTORY_RULES = "\n".join(
+    [
+        "지난 사건 섹션 규칙:",
+        "- 후보는 근거 문서별로 묶여 있다. 문서(사건)마다 고르게 고르고,",
+        f"  한 문서에서 최대 {MAX_PER_DOC}문장(주요 피해 1·대응 1).",
+        "- 같은 사건의 보고가 여럿이면 가장 늦은 보고(최종보) 문장을 먼저 고른다.",
+    ]
+)
+
+
+def _user(
+    t: Template, sec: DeckSection, slots: dict[str, str], evidence: dict[str, Evidence] | None
+) -> str:
     s = t.section(sec.key)
     lines = [f"섹션: {s.title}"]
     if s.note:
@@ -75,9 +92,48 @@ def _user(t: Template, sec: DeckSection, slots: dict[str, str]) -> str:
     topic = ", ".join(f"{t.slot(k).label}={v}" for k, v in slots.items() if v)
     lines.append(f"이번 사건: {topic or '정보 없음'}")
     lines.append("후보 문장:")
-    for c in usable(sec)[:MAX_CLAIMS_TO_MODEL]:
-        lines.append(f"{c.id}: {c.text}")
+    claims = usable(sec)[:MAX_CLAIMS_TO_MODEL]
+    if s.history and evidence:
+        groups: dict[str, list[Claim]] = {}
+        for c in claims:
+            groups.setdefault(primary_doc(c, evidence), []).append(c)
+        for title, cs in groups.items():
+            lines.append(f"[문서: {title or '알 수 없음'}]")
+            lines += [f"{c.id}: {c.text}" for c in cs]
+    else:
+        lines += [f"{c.id}: {c.text}" for c in claims]
     return "\n".join(lines)
+
+
+def primary_doc(c: Claim, evidence: dict[str, Evidence]) -> str:
+    """후보의 대표 근거 문서 제목 — 보고 문서가 있으면 가장 늦은 보고, 없으면 첫 근거."""
+    titles = [evidence[e].title for e in c.evidence_ids if e in evidence]
+    if not titles:
+        return ""
+    return max(titles, key=lambda x: (report_rank(x), -titles.index(x)))
+
+
+def _balance_history(
+    picked: list[tuple[str, list[Claim]]], claims_ok: list[Claim], evidence: dict[str, Evidence]
+) -> list[tuple[str, list[Claim]]]:
+    """지난 사건 섹션: 한 문서에서 MAX_PER_DOC문장까지, 최종보 문서가 하나도 안 들어갔으면
+    그 문서 첫 후보를 그대로 넣는다(자리가 있을 때)."""
+    out: list[tuple[str, list[Claim]]] = []
+    count: dict[str, int] = {}
+    for text, cs in picked:
+        doc = primary_doc(cs[0], evidence)
+        if count.get(doc, 0) >= MAX_PER_DOC:
+            continue
+        count[doc] = count.get(doc, 0) + 1
+        out.append((text, cs))
+    for c in claims_ok:
+        doc = primary_doc(c, evidence)
+        if len(out) >= MAX_SENTENCES:
+            break
+        if report_rank(doc) == 1000 and doc not in count:
+            count[doc] = 1
+            out.append((c.text, [c]))
+    return out
 
 
 def usable(sec: DeckSection) -> list[Claim]:
@@ -100,8 +156,9 @@ def _sentence(sec: DeckSection, text: str, claims: list[Claim]) -> Sentence:
 
 
 def compose_section(
-    t: Template, sec: DeckSection, model: JsonModel | None, slots: dict[str, str] | None = None
-) -> bool:
+    t: Template, sec: DeckSection, model: JsonModel | None, slots: dict[str, str] | None = None,
+    evidence: dict[str, Evidence] | None = None,
+) -> bool:  # fmt: skip
     """섹션 문장을 채운다. 모델 결과를 썼으면 True."""
     sec.sentences = []
     claims_ok = usable(sec)
@@ -112,11 +169,13 @@ def compose_section(
     if sec.key == QA_KEY:
         return _compose_qa(sec, claims_ok, model, slots or {}, t)
     by_id = {c.id: c for c in claims_ok}
+    history = t.section(sec.key).history and evidence is not None
     picked: list[tuple[str, list[Claim]]] = []
     used_model = False
     if model is not None:
         try:
-            out = model.generate_json(_SYSTEM, _user(t, sec, slots or {}), _SCHEMA)
+            system = _SYSTEM + ("\n" + _HISTORY_RULES if history else "")
+            out = model.generate_json(system, _user(t, sec, slots or {}, evidence), _SCHEMA)
             used_model = True
             items = out.get("sentences")
             for it in items if isinstance(items, list) else []:
@@ -133,6 +192,8 @@ def compose_section(
             log.info("compose %s 모델 실패 → 샅샅 문장 그대로", sec.key)
     if not used_model:
         picked = [(c.text, [c]) for c in claims_ok[:MAX_SENTENCES]]
+    if history:
+        picked = _balance_history(picked, claims_ok, evidence or {})
     for text, claims in picked[:MAX_SENTENCES]:
         sec.sentences.append(_sentence(sec, text, claims))
     if sec.status in ("ok", "no_data"):

@@ -176,7 +176,7 @@ def _compose(t: Template, deck: Deck, model: JsonModel | None, progress: Progres
     internal = [s for s in deck.sections if s.kind == "internal"]
     for i, s in enumerate(internal):
         progress("compose", s.key, i, len(internal))
-        compose_section(t, s, model, deck.slots)
+        compose_section(t, s, model, deck.slots, deck.evidence)
         n = len([c for c in s.claims if c.id not in s.excluded])
         if n and not s.sentences and s.key != QA_KEY:  # 예상 질문은 질문마다 따로 (_collect_checks)
             why = f"샅샅 답변 {n}문장이 섹션 주제와 맞지 않아 쓰지 않음"
