@@ -65,3 +65,13 @@ def test_age_label_marks_recent_and_past_reports() -> None:
     fresh = _item(3, "c", days=1)
     fresh.fetched_at = got
     assert live_age_note([*olds, fresh]) == ""
+
+
+def test_generic_words_alone_are_not_enough() -> None:
+    # '아파트'·'화재'만 맞는 사건 모음 기사는 김치냉장고 브리핑에 넣지 않는다
+    items = [_item(1, "주말 아파트 화재 잇따라", "곳곳에서 화재"),
+             _item(2, "아파트 김치냉장고 화재 원인 조사", "")]  # fmt: skip
+    res = filter_news(items, "아파트 주방 김치냉장고 화재")
+    assert [x.id for x in res.kept] == ["X2"] and res.dropped == {"관련 낮음": 1}
+    # 흔한 낱말뿐인 검색어면 그 규칙은 쓰지 않는다
+    assert len(filter_news(items, "아파트 화재").kept) == 2

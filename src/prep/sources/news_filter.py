@@ -1,7 +1,10 @@
 """질의형 뉴스 결과 거르기 (P-32, 사용자 2026-12-06 "그대로 가져오지 말고 어느 정도 걸러").
 
 네이버 약관상 결과를 LLM에 넣을 수 없으므로(P-09) **규칙으로만** 고른다. 기사 글은 고치지 않는다.
-- 관련 낮음: 제목·요약에 검색 낱말이 충분히 없음(낱말 2개 이상이면 2개 이상, 1개면 그 1개)
+- 관련 낮음: 제목·요약에 검색 낱말이 충분히 없음(낱말 2개 이상이면 2개 이상, 1개면 그 1개).
+  검색어에 흔한 낱말(화재·아파트·태풍 등, GENERIC) 말고 고유한 낱말(제품·재난 이름·지역)이 있으면
+  그중 하나는 꼭 있어야 한다 — '아파트'·'화재'만 맞는 주말 사건 모음 기사가 김치냉장고 화재
+  브리핑에 들어왔다(2026-12-07)
 - 중복: 같은 소식을 여러 언론이 낸 것(제목 두 글자 묶음 겹침 ≥ DUP_SIMILARITY) → 먼저 온 하나만
 - 남은 것 중 MAX_KEEP건까지
 날짜로는 거르지 않는다(사용자 2026-12-06: 사전 준비 자료라 과거 보도도 쓸모 있다). 대신 게시 시각이
@@ -20,6 +23,42 @@ from prep.agent.deck import ExternalItem
 MAX_KEEP = 5
 RECENT_DAYS = 14
 DUP_SIMILARITY = 0.5
+# 사건 종류·장소 유형처럼 흔해서 그것만으로는 관련 있다고 보지 않는 낱말
+GENERIC = frozenset(
+    {  # fmt: skip
+        "화재",
+        "불",
+        "폭발",
+        "사고",
+        "발생",
+        "재난",
+        "피해",
+        "대응",
+        "아파트",
+        "주택",
+        "주방",
+        "공장",
+        "건물",
+        "상가",
+        "창고",
+        "지하주차장",
+        "주차장",
+        "차량",
+        "태풍",
+        "호우",
+        "폭우",
+        "집중호우",
+        "대설",
+        "폭설",
+        "한파",
+        "폭염",
+        "산불",
+        "지진",
+        "홍수",
+        "침수",
+        "누출",
+    }
+)
 
 _TAG = re.compile(r"</?b>|&[a-z#0-9]+;", re.I)
 _BRACKET = re.compile(r"\[[^\]]{0,12}\]|【[^】]{0,12}】|\([^)]{0,12}\)")
@@ -87,6 +126,7 @@ def filter_news(items: list[ExternalItem], query: str) -> NewsFilterResult:
     """items는 받은 차례(최신 먼저) 그대로. query는 보낸 검색어(공개 낱말)."""
     words = [w for w in dict.fromkeys(_KEEP_CHARS.sub("", w) for w in query.split()) if len(w) >= 2]
     need = min(2, len(words))
+    key_words = [w for w in words if w not in GENERIC]
     res = NewsFilterResult([])
 
     def drop(why: str) -> None:
@@ -95,7 +135,9 @@ def filter_news(items: list[ExternalItem], query: str) -> NewsFilterResult:
     seen: list[set[str]] = []
     for x in items:
         text = _plain(x.title) + " " + _plain(x.description)
-        if need and sum(1 for w in words if w in text) < need:
+        if (need and sum(1 for w in words if w in text) < need) or (
+            key_words and not any(w in text for w in key_words)
+        ):
             drop("관련 낮음")
             continue
         grams = _bigrams(x.title)
