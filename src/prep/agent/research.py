@@ -156,8 +156,18 @@ def pick_documents(
     series: dict[str, SearchHit] = {}
     order: list[str] = []
     seen_groups: set[str] = set()
+    # 이미 쓴 문서가 그 묶음의 가장 늦은 보고면 묶음째 건너뛴다 — 최종보를 이미 썼는데
+    # 같은 묶음의 2보를 대신 골라 2보 문장이 섹션을 채운 적이 있다(d02, 2026-12-06)
+    covered: dict[str, int] = {}
+    for h in hits:
+        if h.doc_id in skip_docs:
+            k = series_key(h.title) or h.doc_id
+            covered[k] = max(covered.get(k, -1), report_rank(h.title))
     for h in hits:
         if h.low or h.doc_id in skip_docs or _stale(h.doc_date, cutoff):
+            continue
+        k = series_key(h.title) or h.doc_id
+        if k in covered and report_rank(h.title) <= covered[k]:
             continue
         end = period_end(h.doc_date)
         if newer_than is not None and end is not None and end >= newer_than:

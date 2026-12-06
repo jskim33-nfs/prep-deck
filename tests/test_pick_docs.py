@@ -59,6 +59,12 @@ def test_pick_documents_rules() -> None:
     assert [h.doc_id for h in got] == [D["b"], D["d"], D["g"]]  # 묶음은 최종보, 이번 사건 뺌
     got = pick_documents(hits, 2, skip_docs={D["b"], D["a"]})  # 이미 쓴 문서는 다시 묻지 않음
     assert [h.doc_id for h in got] == [D["d"], D["f"]]
+    # 최종보를 이미 썼으면 같은 묶음의 1보를 대신 고르지 않는다 (d02에서 2보가 대신 들어옴)
+    got = pick_documents(hits, 3, skip_docs={D["b"]})
+    assert [h.doc_id for h in got] == [D["d"], D["f"], D["g"]]
+    # 1보만 썼으면 같은 묶음의 최종보는 고른다
+    got = pick_documents(hits, 1, skip_docs={D["a"]})
+    assert [h.doc_id for h in got] == [D["b"]]
     got = pick_documents(hits, 5, skip_docs=set(), cutoff=date(2026, 11, 22))  # 최근 섹션
     assert [h.doc_id for h in got] == [D["d"], D["f"]]  # 날짜 모르는 문서는 둔다
 

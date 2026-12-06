@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from prep.agent.checkpoint import run_checkpoint, trust_questions
+from prep.agent.checkpoint import ALL, run_checkpoint, trust_questions
 from prep.agent.compose import compose_section, pick_summary
 from prep.agent.deck import (
     NO_DATA_TEXT,
@@ -206,7 +206,9 @@ def _collect_checks(t: Template, deck: Deck) -> None:
             if q.kind == "부족":
                 label = "그 정보 없이 정리"
             why = f"기본값({label})으로 정리함 — 답하면 다시 정리합니다"
-            if q.notice:
+            if q.notice and q.default == ALL:  # 지난 사건 섹션, 차수로 안 갈리는 값 (P-29)
+                why = "출처별로 모두 넣음 — 한 기준만 필요하면 답하기"
+            elif q.notice:
                 why = "가장 최근 보고 기준으로 정리함 — 이전 시점 값이 필요하면 답하기"
             deck.check.append(CheckItem("기본값 적용", q.section, q.prompt, why))
     for key in deck.missing_required:

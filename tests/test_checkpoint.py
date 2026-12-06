@@ -83,10 +83,43 @@ def test_value_split_without_report_order_is_asked() -> None:
         {"value": "1,234명", "basis": "", "claims": ["C1"]},
         {"value": "870명", "basis": "", "claims": ["C2"]}]}],
         "target_splits": []}  # fmt: skip
-    deck = _deck(DIS, "past", TYPHOON)
+    deck = _deck(DIS, "current", TYPHOON)  # 이번 사건 섹션
     run_checkpoint(DIS, deck, None, SplitModel(out))
     (q,) = deck.questions
     assert q.status == "open" and not q.notice and q.default == ALL  # 기준을 모르면 묻는다
+
+
+def test_history_section_value_split_without_order_is_notice() -> None:
+    # 지난 사건 섹션: 차수로 안 갈리는 값(군 집계와 사건 전체 최종보) → 묻지 않고 모두 넣음 (P-29)
+    out = {"value_splits": [{"item": "가온군 산림 피해 면적", "values": [
+        {"value": "660ha", "basis": "", "claims": ["C1"]},
+        {"value": "2,140ha", "basis": "", "claims": ["C2"]}]}],
+        "target_splits": []}  # fmt: skip
+    texts = ["가온군 산림 660ha가 피해를 입었다.", "산림 2,140ha가 훼손되었다."]
+    deck = _deck(DIS, "past", texts, ["합성 산불 피해현황 집계(3.14. 기준)",
+                                      "합성 동해안 산불 상황보고(최종보)"])  # fmt: skip
+    run_checkpoint(DIS, deck, None, SplitModel(out))
+    (q,) = deck.questions
+    assert q.status == "defaulted" and q.notice and q.default == ALL  # 최종보로 덮지 않는다
+    assert "모두 넣었습니다" in q.prompt and deck.sections[0].excluded == []
+
+
+def test_value_split_basis_from_titles_and_other_event_dropped() -> None:
+    # 모델이 기준을 비워도 근거 제목의 차수로 정리하고, 다른 사건(보고 묶음)의 값은 뺀다 (d02)
+    out = {"value_splits": [{"item": "사망자 수", "values": [
+        {"value": "2명", "basis": "", "claims": ["C1"]},
+        {"value": "1명", "basis": "", "claims": ["C2"]},
+        {"value": "3명", "basis": "", "claims": ["C3"]}]}],
+        "target_splits": []}  # fmt: skip
+    texts = ["사망자 2명이 발생했다.", "사망자 1명이 발생했다.", "사망 3명이 확인되었다."]
+    titles = ["250720_가람강 범람 호우 상황보고(최종보)", "가람강 범람 호우 상황보고(2보)",
+              "나래권 집중호우 상황보고(최종보)"]  # fmt: skip
+    deck = _deck(DIS, "current", texts, titles)
+    run_checkpoint(DIS, deck, None, SplitModel(out))
+    (q,) = deck.questions
+    assert q.notice and q.default == "v1" and "최종보 기준으로" in q.prompt
+    assert [o.label for o in q.options][:2] == ["2명 (최종보)", "1명 (2보)"]
+    assert deck.sections[0].excluded == ["C2"]  # 다른 사건의 3명은 그대로 남는다
 
 
 def test_value_split_rejects_invented_values_and_bases() -> None:

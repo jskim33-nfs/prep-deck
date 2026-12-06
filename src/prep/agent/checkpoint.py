@@ -28,6 +28,7 @@ import re
 from prep.agent.deck import Claim, Deck, DeckSection, Option, Question
 from prep.agent.intake import scrub_public
 from prep.agent.plan import Plan, make_plan
+from prep.agent.research import report_rank, series_key
 from prep.models import JsonModel, ModelError
 from prep.sources import CATALOG
 from prep.templates import Template
@@ -151,8 +152,39 @@ def _evidence_of(claims: list[Claim]) -> list[str]:
     return out
 
 
+def _report_titles(deck: Deck, claims: list[Claim]) -> list[str]:
+    """후보 근거 중 보고 문서('(2보)'·'(최종보)' 등) 제목."""
+    titles = [deck.evidence[e].title for c in claims for e in c.evidence_ids if e in deck.evidence]
+    return [t for t in titles if report_rank(t) >= 0]
+
+
+def _title_basis(deck: Deck, claims: list[Claim]) -> str:
+    """근거 문서 제목에서 읽은 가장 늦은 보고 차수 ('최종보'·'확정'·'2보'), 없으면 ''."""
+    ranks = [report_rank(t) for t in _report_titles(deck, claims)]
+    if not ranks:
+        return ""
+    best = max(ranks)
+    return "최종보" if best == 1000 else "확정" if best == 900 else f"{best}보"
+
+
+def _same_event(
+    deck: Deck, vals: list[tuple[str, str, list[Claim]]]
+) -> list[tuple[str, str, list[Claim]]]:
+    """다른 사건의 값은 갈림이 아니다: 보고 묶음(series_key)이 다른 값과 하나도 겹치지 않는
+    값은 뺀다(그 후보는 덱에 그대로). d02에서 하늬강 사망 2명·1명과 중부권 최종보 3명이 한
+    항목으로 묶인 적이 있다. 보고 문서가 아닌 근거만 있는 값은 판단하지 않고 둔다."""
+    series = [{series_key(t) for t in _report_titles(deck, cs)} for _, _, cs in vals]
+    keep = []
+    for i, v in enumerate(vals):
+        others = set().union(*(s for j, s in enumerate(series) if j != i))
+        if series[i] and others and not series[i] & others:
+            continue
+        keep.append(v)
+    return keep
+
+
 def _value_question(
-    deck: Deck, sec: DeckSection, raw: dict, by_id: dict[str, Claim]
+    deck: Deck, sec: DeckSection, raw: dict, by_id: dict[str, Claim], history: bool = False
 ) -> Question | None:
     item = " ".join(str(raw.get("item", "")).split())
     if not 2 <= len(item) <= 30:
@@ -178,24 +210,37 @@ def _value_question(
         seen_nums.add(nums)
         used |= {c.id for c in claims}
         vals.append((value, basis, claims))
+    vals = _same_event(deck, vals)
     if len(vals) < 2:
         return None
+    # 기준: 모델이 비워도 근거 문서 제목의 보고 차수('(2보)'·'(최종보)')로 코드가 정한다
+    vals = [(v, b or _title_basis(deck, cs), cs) for v, b, cs in vals]
     options = [
         Option(f"v{i + 1}", f"{v} ({b})" if b else v, [c.id for c in cs], _evidence_of(cs))
         for i, (v, b, cs) in enumerate(vals)
     ]
     ranks = [_basis_rank(b) for _, b, _ in vals]
     best = max(ranks)
-    default = options[ranks.index(best)].key if best >= 0 and ranks.count(best) == 1 else ALL
+    # 차수로 정리하려면 모든 값이 보고 차수를 가져야 — 차수 없는 집계(군 단위 등)를 최종보로
+    # 덮지 않게(n03: 군 집계 660ha와 사건 전체 최종보 2,140ha)
+    ordered = min(ranks) >= 0 and ranks.count(best) == 1
+    default = options[ranks.index(best)].key if ordered else ALL
     all_claims = [c for _, _, cs in vals for c in cs]
     options.append(Option(ALL, "모두 넣고 출처별로 표시", [c.id for c in all_claims],
                           _evidence_of(all_claims)))  # fmt: skip
-    if best >= 1 and ranks.count(best) == 1:
+    if ordered and best >= 1:
         # 보고 차수로 설명되는 갈림 → 묻지 않고 가장 최근 보고(최종보) 기준, 안내만 (P-26)
         basis = vals[ranks.index(best)][1]
         prompt = (f"'{item}'은(는) {basis} 기준으로 정리했습니다. "
                   "이전 보고 시점의 값이 필요하시면 '답하기'로 골라 주세요.")  # fmt: skip
         return Question("", "값갈림", sec.key, prompt, options, default, 1, status="defaulted",
+                        item=item, affects=[sec.key], notice=True)  # fmt: skip
+    if history:
+        # 지난 사건 섹션은 참고 수치 — 어느 값을 골라도 이번 회의 결정이 달라지지 않으므로
+        # 묻지 않고 출처별로 모두 넣고 안내만 (P-29)
+        prompt = (f"'{item}'은(는) 자료마다 값이 달라 출처별로 모두 넣었습니다. "
+                  "한 기준만 필요하시면 '답하기'로 골라 주세요.")  # fmt: skip
+        return Question("", "값갈림", sec.key, prompt, options, ALL, 1, status="defaulted",
                         item=item, affects=[sec.key], notice=True)  # fmt: skip
     prompt = f"'{item}' 값이 자료마다 다릅니다. 어느 기준으로 정리할까요?"
     return Question("", "값갈림", sec.key, prompt,
@@ -252,7 +297,8 @@ def _section_splits(t: Template, deck: Deck, sec: DeckSection, model: JsonModel)
     qs: list[Question] = []
     items: set[str] = set()
     for raw in out.get("value_splits") or []:
-        q = _value_question(deck, sec, raw, by_id) if isinstance(raw, dict) else None
+        history = t.section(sec.key).history
+        q = _value_question(deck, sec, raw, by_id, history) if isinstance(raw, dict) else None
         if q and q.item not in items:
             items.add(q.item)
             qs.append(q)
