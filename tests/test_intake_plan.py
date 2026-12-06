@@ -51,7 +51,8 @@ def test_intake_keeps_grounded_values_and_scrubs_pii() -> None:
     )
     r = extract_slots(FIRE, FIRE_OV, m)
     assert r.slots == {"place": "아파트 주방 ○○로", "region": "", "product": "김치냉장고",
-                       "model": "", "ignition": "김치냉장고 주변"}  # fmt: skip
+                       "vehicle_type": "", "fuel": "", "model": "",
+                       "ignition": "김치냉장고 주변"}  # fmt: skip
     assert "place" in r.dropped and r.missing_required == []
     # 스키마는 틀의 칸 그대로
     assert set(m.calls[0][2]["properties"]) == {"place", "region", "product", "model", "ignition"}

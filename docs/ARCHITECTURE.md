@@ -145,7 +145,12 @@ satsat: [fire, admin]            # 부를 샅샅 서버 (PREP_SATSAT의 이름)
 slots:                           # 개요에서 뽑을 칸. public만 외부 질의어 재료
   - {key: place, label: 장소 유형, required: true, public: true}
   - {key: product, label: 관련 제품, public: true, ask_if_split: true}
-  - {key: model, label: 제품 모델·제조사·연료, public: true, ask_if_missing: true, ask_when: product, ask_if_found: recall}  # 비면 묻기(제품이 있고 리콜 자료가 나왔을 때만)
+  - key: fuel                    # 차량일 때만 묻는 선택형 칸 (차종·제조사·모델명도 같은 방식, P-27)
+    label: 연료 방식
+    ask_if_missing: true
+    ask_when: product
+    ask_when_terms: [승용차, 버스, 트럭, 오토바이, 전기차]
+    choices: [{label: 전기차, value: 전기차, terms: [전기차]}, {label: "내연기관(디젤)", value: 디젤, terms: [디젤, 경유]}]
   - {key: ignition, label: 발화 추정 부위}
 sections:                        # internal: 샅샅 하위 질문 1~3개 / live: 외부(틀당 하나)
   - key: hypotheses

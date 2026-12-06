@@ -264,15 +264,24 @@ def _section_splits(t: Template, deck: Deck, sec: DeckSection, model: JsonModel)
     return qs
 
 
+def _gate_open(t: Template, deck: Deck, key: str) -> bool:
+    """ask_when 칸이 채워졌고(ask_when_terms가 있으면 그 낱말이 든 값) 묻는다."""
+    sl = t.slot(key)
+    if not sl.ask_when:
+        return True
+    v = deck.slots.get(sl.ask_when, "")
+    return bool(v) and (not sl.ask_when_terms or any(w in v for w in sl.ask_when_terms))
+
+
 def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question]:
     asked = {q.slot for q in deck.questions if q.kind == "부족"}
     blocked = {k for s in deck.sections for k in s.blocked_by}
-    wanted = [sl.key for sl in t.slots if sl.ask_if_missing and not deck.slots.get(sl.key)
-              and (not sl.ask_when or deck.slots.get(sl.ask_when))]  # fmt: skip
+    wanted = [sl.key for sl in t.slots if sl.ask_if_missing and not deck.slots.get(sl.key)]
     keys = [k for k in [*deck.missing_required, *wanted, *sorted(blocked)] if k not in asked]
-    # 막힌 칸이라도 ask_when 칸이 비면 묻지 않는다(제품을 모르는데 모델부터 묻지 않게)
-    keys = [k for k in keys if not t.slot(k).ask_when or deck.slots.get(t.slot(k).ask_when)]
-    # ask_if_found: 그 섹션에서 자료가 나왔을 때만 (리콜이 없으면 모델을 물어도 덱이 같음)
+    # 막힌 칸이라도 ask_when 조건이 안 맞으면 묻지 않는다(제품을 모르는데 모델부터 묻지 않게,
+    # 차량이 아닌데 차종을 묻지 않게)
+    keys = [k for k in keys if _gate_open(t, deck, k)]
+    # ask_if_found: 그 섹션에서 자료가 나왔을 때만
     found = {sec.key for sec in deck.sections if sec.claims}
     keys = [k for k in keys if not t.slot(k).ask_if_found or t.slot(k).ask_if_found in found]
     out: list[Question] = []
@@ -282,10 +291,15 @@ def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question
         if not affects:
             continue  # 답해도 덱이 달라지지 않음 → 묻지 않는다
         slot = t.slot(key)
-        hint = f" ({slot.hint})" if slot.hint else ""
+        if slot.choices:  # 선택형: 선택지 key = 칸 값. '모름'은 화면이 기본값 답으로 붙인다
+            options = [Option(c.value, c.label) for c in slot.choices]
+            prompt = f"{slot.label}을(를) 골라 주세요."
+        else:
+            options = [Option("", "모름 — 그 정보 없이 정리")]
+            hint = f" ({slot.hint})" if slot.hint else ""
+            prompt = f"{slot.label}을(를) 알려 주세요.{hint}"
         out.append(Question(
-            "", "부족", "", f"{slot.label}을(를) 알려 주세요.{hint}",
-            [Option("", "모름 — 그 정보 없이 정리")], "",
+            "", "부족", "", prompt, options, "",
             0 if slot.required else 1 if slot.ask_if_missing else 2,
             slot=key, item=slot.label, affects=affects,
         ))  # fmt: skip
@@ -411,6 +425,8 @@ def apply_answers(
         if q.kind == "부족":
             slot = t.slot(q.slot)
             value = " ".join(raw.split())[:MAX_ANSWER_CHARS]
+            if slot.choices and value and value not in {o.key for o in q.options}:
+                continue  # 선택형은 선택지 값만
             if slot.public:
                 value = scrub_public(value, region=q.slot == "region")
             q.answer, q.status = value, status if value or status == "defaulted" else "answered"

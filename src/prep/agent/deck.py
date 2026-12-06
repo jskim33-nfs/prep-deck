@@ -139,7 +139,8 @@ class Question:
 
     @property
     def free_text(self) -> bool:
-        return self.kind == "부족"
+        """정보 부족 중 글로 받는 칸 (선택형 칸은 선택지 key가 있다)."""
+        return self.kind == "부족" and not any(o.key for o in self.options)
 
 
 @dataclass

@@ -17,6 +17,7 @@ import statistics
 from collections.abc import Iterable
 from typing import Any
 
+from prep.agent.checkpoint import DEFAULT
 from prep.agent.deck import Deck, Question
 from prep.agent.external import NO, SEND, visible_external
 from prep.templates import Template
@@ -41,15 +42,31 @@ def _shown(deck: Deck) -> list[Question]:
     return [q for q in deck.questions if not q.same_as]
 
 
-def answers_for(deck: Deck, answers: dict[str, str]) -> tuple[dict[str, str], int]:
-    """(질문 id → 답 key, 못 맞춘 수). 시나리오에 없는 종류는 답하지 않는다(기본값)."""
+def answers_for(deck: Deck, answers: dict[str, Any]) -> tuple[dict[str, str], int]:
+    """(질문 id → 답 key, 못 맞춘 수). 시나리오에 없는 종류는 답하지 않는다(기본값).
+
+    정보 부족 답은 글 하나(모든 칸) 또는 {칸 key: 답}(칸마다, 없는 칸은 답하지 않음).
+    """
     out: dict[str, str] = {}
     unmatched = 0
     for q in _shown(deck):
         want = answers.get(SCENARIO_KIND.get(q.kind, q.kind))
-        if want is None:
+        if isinstance(want, dict):
+            want = want.get(q.slot) if q.kind == "부족" else None
+        if not isinstance(want, str):
             continue
-        if q.kind == "부족":
+        if q.kind == "부족" and not q.free_text:  # 선택형: 선택지 이름·값으로 맞춤, 모름 = 기본값
+            if want.strip() in UNKNOWN_WORDS:
+                out[q.id] = DEFAULT
+                continue
+            key = next(
+                (o.key for o in q.options if o.key and _n(want) in (_n(o.key), _n(o.label))), None
+            )
+            if key is None:
+                unmatched += 1
+            else:
+                out[q.id] = key
+        elif q.kind == "부족":
             out[q.id] = "" if want.strip() in UNKNOWN_WORDS else want
         elif q.kind == "외부":
             out[q.id] = SEND if any(w in want for w in ("허용", "보냄", "보내")) else NO

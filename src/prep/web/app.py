@@ -229,8 +229,9 @@ def deck_view(
     def label_of(q: Question) -> str:
         if q.kind == "외부":
             return "보냄" if q.answer == "send" else "보내지 않음"
-        if q.kind == "부족":
-            return q.answer or "그 정보 없이"
+        if q.kind == "부족":  # 선택형은 선택지 이름으로
+            pick = next((o.label for o in q.options if o.key and o.key == q.answer), "")
+            return pick or q.answer or "그 정보 없이"
         return next((o.label for o in q.options if o.key == q.answer), "")
 
     questions = [

@@ -90,8 +90,8 @@ def scrub_public(value: str, *, region: bool = False) -> str:
 def _schema(t: Template) -> dict:
     return {
         "type": "object",
-        "properties": {s.key: {"type": "string"} for s in t.slots},
-        "required": [s.key for s in t.slots],
+        "properties": {s.key: {"type": "string"} for s in t.slots if not s.choices},
+        "required": [s.key for s in t.slots if not s.choices],
     }
 
 
@@ -107,7 +107,8 @@ def _prompt(t: Template) -> str:
         "칸:",
     ]
     for s in t.slots:
-        lines.append(f"- {s.key}: {s.label}" + (f" — {s.hint}" if s.hint else ""))
+        if not s.choices:  # 선택형 칸은 코드가 개요 낱말로 채운다
+            lines.append(f"- {s.key}: {s.label}" + (f" — {s.hint}" if s.hint else ""))
     return "\n".join(lines)
 
 
@@ -126,6 +127,10 @@ def extract_slots(t: Template, overview: str, model: JsonModel | None) -> Intake
     slots: dict[str, str] = {}
     dropped: dict[str, str] = {}
     for s in t.slots:
+        if s.choices:  # 선택형: 개요에 선택지 낱말이 하나로 정해질 때만 (모델 추측 없음)
+            c = s.choice_for(overview)
+            slots[s.key] = c.value if c else ""
+            continue
         v = raw.get(s.key, "")
         v = " ".join(v.split())[:MAX_SLOT_CHARS] if isinstance(v, str) else ""
         if v and not grounded(v, overview):

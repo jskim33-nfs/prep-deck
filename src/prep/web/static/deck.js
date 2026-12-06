@@ -321,16 +321,30 @@ function optionRow(q, o) {
           p.title ? ` ${p.title} ${p.page}쪽` : "")))) : null);
 }
 
+// 모든 카드에 '모름' — 기본값으로 정리하고 확인 필요에 남긴다 (정보 부족은 기본값 = 그 정보 없이)
+const UNKNOWN = "__default__";
+
+function unknownRow(q) {
+  const missing = q.kind === "부족";
+  const picked = q.status === "defaulted" && shown.has(q.id);
+  return el("label", { class: "opt unknown" },
+    el("input", { type: "radio", name: q.free_text ? `${q.id}-mode` : q.id, value: UNKNOWN, checked: picked }),
+    el("span", {}, el("span", { class: "lbl", text: missing ? "모름 — 그 정보 없이 정리" : "모름 — 기본값으로 정리" }),
+      missing ? el("span", { class: "dflt", text: "기본" }) : null));
+}
+
 function card(q) {
   const legend = el("legend", {}, el("span", { class: "kind-tag", text: KIND[q.kind] || q.kind }), q.prompt,
     q.section ? el("span", { class: "where", text: q.section }) : null);
   if (q.free_text) {
-    return el("fieldset", { class: "card" }, legend,
-      el("div", { class: "free" },
-        el("input", { type: "text", name: q.id, maxlength: "60", value: q.status === "answered" ? q.answer || "" : "", "aria-label": q.prompt }),
-        el("small", { text: "비워 두면 그 정보 없이 정리합니다" })));
+    const input = el("input", { type: "text", name: q.id, maxlength: "60", value: q.status === "answered" ? q.answer || "" : "", "aria-label": q.prompt });
+    const unknown = unknownRow(q);
+    input.addEventListener("input", () => { if (input.value.trim()) unknown.querySelector("input").checked = false; });
+    unknown.querySelector("input").addEventListener("change", () => { input.value = ""; });
+    return el("fieldset", { class: "card" }, legend, el("div", { class: "free" }, input), unknown);
   }
-  return el("fieldset", { class: "card" }, legend, q.options.map((o) => optionRow(q, o)));
+  const options = q.options.filter((o) => o.key);  // 정보 부족의 빈 key('모름')는 아래 공통 줄로
+  return el("fieldset", { class: "card" }, legend, options.map((o) => optionRow(q, o)), unknownRow(q));
 }
 
 function renderAsks(d) {
@@ -353,6 +367,7 @@ document.getElementById("ask-form").addEventListener("submit", async (ev) => {
     if (q.free_text) {
       const v = ev.target.querySelector(`input[name="${q.id}"]`).value.trim();
       if (v) answers[q.id] = v;
+      else if (ev.target.querySelector(`input[name="${q.id}-mode"]:checked`)) answers[q.id] = UNKNOWN;
     } else {
       const r = ev.target.querySelector(`input[name="${q.id}"]:checked`);
       if (r) answers[q.id] = r.value;

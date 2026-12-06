@@ -106,11 +106,8 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
                 label = "보냄" if q.answer == "send" else "보내지 않음"
                 b.append(Block("note", f"※ 외부 검색: {label} ({by})"))
                 continue
-            label = (
-                q.answer
-                if q.kind == "부족"
-                else next((o.label for o in q.options if o.key == q.answer), "")
-            )
+            pick = next((o.label for o in q.options if o.key and o.key == q.answer), "")
+            label = (pick or q.answer) if q.kind == "부족" else pick
             b.append(Block("note", f"※ {q.item}: {label or '그 정보 없이'} 기준으로 정리함 ({by})"))
 
     heading("핵심 요약")

@@ -53,6 +53,19 @@ class TemplateError(ValueError):
     """틀 파일이 형식·정책 규칙을 어길 때 (메시지에 파일 이름과 위치)."""
 
 
+UNKNOWN_CHOICE = "모름"  # 모든 질문 카드에 코드가 붙이는 선택지 → 틀의 choices에는 쓰지 않음
+MAX_CHOICES = 6
+
+
+@dataclass(frozen=True)
+class Choice:
+    """선택형 칸의 선택지. value가 칸 값(질의에 쓰임), terms가 개요에 있으면 묻지 않고 채움."""
+
+    label: str
+    value: str
+    terms: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Slot:
     key: str
@@ -66,7 +79,21 @@ class Slot:
     # ask_if_missing을 이 섹션에서 자료가 나왔을 때만 (예: 리콜 자료가 있을 때만 모델을 묻기 —
     # 리콜이 없으면 모델을 알아도 덱이 달라지지 않음)
     ask_if_found: str = ""
+    # ask_when 칸 값에 이 낱말 중 하나가 있을 때만 (예: 제품이 차량일 때만 차종·연료를 묻기)
+    ask_when_terms: tuple[str, ...] = ()
+    # 선택형 칸: 질문 카드가 글 대신 선택지로 (+ 코드가 '모름'을 붙임)
+    choices: tuple[Choice, ...] = ()
     hint: str = ""  # 개요에서 뽑을 때 LLM에 줄 설명
+
+    def choice_for(self, text: str) -> Choice | None:
+        """값·이름이 선택지와 같거나 개요 낱말(terms·value)이 든 선택지가 하나뿐이면 그것."""
+        flat = re.sub(r"\s+", "", text)
+        same = [c for c in self.choices if flat in (re.sub(r"\s+", "", c.value),
+                                                     re.sub(r"\s+", "", c.label))]  # fmt: skip
+        if same:
+            return same[0]
+        hits = [c for c in self.choices if any(w in flat for w in (c.value, *c.terms))]
+        return hits[0] if len(hits) == 1 else None
 
 
 @dataclass(frozen=True)
@@ -181,6 +208,16 @@ def disallowed_sources(t: Template, allowlist: Iterable[str]) -> list[str]:
     return [s for s in t.external_sources if s not in allowed]
 
 
+def _choice(c: object) -> Choice:
+    if isinstance(c, str):
+        return Choice(c, c)
+    if not isinstance(c, dict):
+        raise TypeError("선택지는 글 또는 {label, value, terms}")
+    label = str(c.get("label") or c.get("value") or "")
+    value = str(c.get("value") or label)
+    return Choice(label, value, tuple(str(w) for w in c.get("terms") or []))
+
+
 def _build(raw: dict, fname: str) -> Template:
     def need(d: dict, k: str, where: str) -> object:
         if k not in d or d[k] in (None, ""):
@@ -198,6 +235,8 @@ def _build(raw: dict, fname: str) -> Template:
                 ask_if_missing=bool(s.get("ask_if_missing", False)),
                 ask_when=str(s.get("ask_when") or ""),
                 ask_if_found=str(s.get("ask_if_found") or ""),
+                ask_when_terms=tuple(str(w) for w in s.get("ask_when_terms") or []),
+                choices=tuple(_choice(c) for c in s.get("choices") or []),
                 hint=str(s.get("hint", "")),
             )
             for s in raw.get("slots") or []
@@ -267,6 +306,16 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             not sl.ask_if_missing or sl.ask_when == sl.key or sl.ask_when not in keys
         ):
             raise bad(f"칸 '{sl.key}'의 ask_when은 ask_if_missing 칸에, 다른 칸 key로 씁니다.")
+        if sl.ask_when_terms and not sl.ask_when:
+            raise bad(f"칸 '{sl.key}'의 ask_when_terms는 ask_when과 함께 씁니다.")
+        if sl.choices:
+            values = [c.value for c in sl.choices]
+            if not 2 <= len(values) <= MAX_CHOICES or len(set(values)) != len(values):
+                raise bad(f"칸 '{sl.key}'의 선택지는 겹치지 않게 2~{MAX_CHOICES}개입니다.")
+            if any(UNKNOWN_CHOICE in (c.value, c.label) or not c.value.strip() for c in sl.choices):
+                raise bad(
+                    f"칸 '{sl.key}' 선택지에 빈 값·'{UNKNOWN_CHOICE}'는 두지 않습니다(코드가 붙임)."
+                )
 
     skeys = [s.key for s in t.sections]
     if len(set(skeys)) != len(skeys):
