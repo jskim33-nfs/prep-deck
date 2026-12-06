@@ -57,3 +57,4 @@
 ## 자주 틀리는 것 (발견할 때마다 한 줄 추가)
 - (샅샅 CLAUDE.md의 Windows·한글 관련 항목은 여기서도 그대로 유효: PowerShell 한글 스크립트는 UTF-8 BOM, bash heredoc 한글은 `PYTHONUTF8=1`, 경로 포함 검사는 `Path.parents`)
 - bash heredoc으로 넘긴 파이썬 편집 스크립트 안의 `"\n"`이 실제 줄바꿈으로 들어가 코드가 깨진 적이 있다 → 이스케이프 문자가 든 코드 편집은 Edit 도구로
+- 샅샅 API 계약을 바꾼 뒤에는 샅샅 웹 서버(작업 스케줄러 `satsat-web-fire`·`satsat-web-admin`)를 다시 시작해야 새 코드가 돈다. 토큰이 맞는데 401이면 먼저 서버 시작 시각을 본다
