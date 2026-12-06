@@ -124,7 +124,8 @@ def live_age_note(items: list[ExternalItem]) -> str:
 
 def filter_news(items: list[ExternalItem], query: str) -> NewsFilterResult:
     """items는 받은 차례(최신 먼저) 그대로. query는 보낸 검색어(공개 낱말)."""
-    words = [w for w in dict.fromkeys(_KEEP_CHARS.sub("", w) for w in query.split()) if len(w) >= 2]
+    # 가운뎃점·쉼표로 붙은 낱말도 나눈다 ('대설·한파' → 대설, 한파 — 붙은 채로 찾아 다 버린 적 있음)
+    words = list(dict.fromkeys(re.findall(r"[0-9A-Za-z가-힣]{2,}", query)))
     need = min(2, len(words))
     key_words = [w for w in words if w not in GENERIC]
     res = NewsFilterResult([])

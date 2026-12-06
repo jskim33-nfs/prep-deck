@@ -75,3 +75,9 @@ def test_generic_words_alone_are_not_enough() -> None:
     assert [x.id for x in res.kept] == ["X2"] and res.dropped == {"관련 낮음": 1}
     # 흔한 낱말뿐인 검색어면 그 규칙은 쓰지 않는다
     assert len(filter_news(items, "아파트 화재").kept) == 2
+
+
+def test_query_words_split_on_middle_dot() -> None:
+    # '대설·한파'를 붙은 채로 찾아 모든 기사를 '관련 낮음'으로 버린 적 있음 (외부 실검증 x02)
+    items = [_item(1, "다음 주 대설 대비 점검", "한파 특보 예상")]
+    assert [x.id for x in filter_news(items, "대설·한파").kept] == ["X1"]
