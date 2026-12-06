@@ -120,6 +120,17 @@ def test_research_picks_final_reports_and_asks_by_title() -> None:
     ]
     docs = {reg.items[e].doc_id for c in sec.claims for e in c.evidence_ids}
     assert docs == {D["b"], D["c"]} and sec.status == "ok"
+    assert sec.picked_docs == [D["b"], D["c"]]  # 작성 단계가 한 문장 이상 넣을 문서
+
+    # 상위 문서가 이미 하위 질문으로 후보에 있으면 다시 묻지 않고 '골라 둔 문서'로만 적는다
+    fake2 = PickSatsat()
+    sp2 = SectionPlan("past", "과거 유사 재난 대응", "internal", ("admin",),
+                      [SubQuery("가람강 범람 호우 상황보고(최종보) 피해", "template")], [], 0, 2,
+                      "{title}의 주요 피해와 대응 내용은?")  # fmt: skip
+    sec2 = research_section(sp2, _pool(fake2), EvidenceRegistry(_pool(fake2)), user="kim",
+                            today=TODAY)  # fmt: skip
+    assert fake2.asked[1:] == ["나래권 집중호우 상황보고(최종보)의 주요 피해와 대응 내용은?"]
+    assert sec2.picked_docs == [D["b"], D["c"]]
 
 
 def test_templates_and_plan_carry_pick_docs() -> None:

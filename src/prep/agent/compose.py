@@ -146,6 +146,43 @@ def _balance_history(
     return out
 
 
+def _docs_of(claims: list[Claim], evidence: dict[str, Evidence]) -> set[str]:
+    return {evidence[e].doc_id for c in claims for e in c.evidence_ids if e in evidence}
+
+
+def _cover_picked_docs(
+    sec: DeckSection,
+    picked: list[tuple[str, list[Claim]]],
+    claims_ok: list[Claim],
+    evidence: dict[str, Evidence],
+) -> list[tuple[str, list[Claim]]]:
+    """검색 상위에서 골라 다시 물은 문서(P-28)가 후보는 있는데 문장에 하나도 안 들어갔으면, 그
+    문서 첫 후보를 그대로 넣는다(근거·글자 그대로라 새 사실 없음). 자리가 없으면 같은 문서에서
+    두 문장 이상 나온 것 중 마지막 문장을 비운다. 평가(2026-12-07): f04 전기차 SOP(FA-708)·f05
+    벽면 콘센트 사례가 검색 1~3위로 골라져 후보 3~4개가 있었는데 모델이 하나도 고르지 않았다."""
+    out = list(picked)
+    for doc in sec.picked_docs:
+        if doc in _docs_of([c for _, cs in out for c in cs], evidence):
+            continue
+        first = next((c for c in claims_ok if doc in _docs_of([c], evidence)), None)
+        if first is None:
+            continue
+        if len(out) >= MAX_SENTENCES:
+            seen: dict[str, int] = {}
+            for _, cs in out:
+                for d in _docs_of(cs, evidence):
+                    seen[d] = seen.get(d, 0) + 1
+            # 그 문장의 문서가 모두 다른 문장에도 있으면 비워도 어떤 문서도 빠지지 않는다
+            drop = next((i for i in range(len(out) - 1, -1, -1)
+                         if all(seen.get(d, 0) > 1 for d in _docs_of(out[i][1], evidence))),
+                        None)  # fmt: skip
+            if drop is None:
+                continue
+            del out[drop]
+        out.append((first.text, [first]))
+    return out
+
+
 def usable(sec: DeckSection) -> list[Claim]:
     """질문 답(기본값 포함)으로 뺀 후보를 뺀 나머지."""
     return [c for c in sec.claims if c.id not in sec.excluded]
@@ -204,6 +241,7 @@ def compose_section(
         picked = [(c.text, [c]) for c in claims_ok[:MAX_SENTENCES]]
     if history:
         picked = _balance_history(picked, claims_ok, evidence or {})
+    picked = _cover_picked_docs(sec, picked[:MAX_SENTENCES], claims_ok, evidence or {})
     for text, claims in picked[:MAX_SENTENCES]:
         sec.sentences.append(_sentence(sec, text, claims))
     if sec.status in ("ok", "no_data"):

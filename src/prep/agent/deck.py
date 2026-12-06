@@ -168,6 +168,8 @@ class DeckSection:
     # 접어서 보여 준다(문장이 아니라 참고, 요약·내보내기에 안 들어감) (P-31)
     stale_claims: list[Claim] = field(default_factory=list)
     period_lifted: bool = False  # 개요가 과거 사례를 요구해 기간 제한을 풀었다 (P-31)
+    # 검색 상위에서 골라 제목으로 다시 물은 문서 (doc_id, P-28) — 작성 단계가 하나 이상 넣는다
+    picked_docs: list[str] = field(default_factory=list)
 
 
 @dataclass

@@ -234,6 +234,12 @@ def _pick_and_ask(
                     merged[h.doc_id] = h
         hits = sorted(merged.values(), key=lambda h: h.rank)
         used = {reg.items[e].doc_id for c in sec.claims for e in c.evidence_ids if e in reg.items}
+        # 검색 상위 문서가 이미 하위 질문으로 후보에 들어와 있으면 다시 묻지 않고 '골라 둔
+        # 문서'로만 적는다 — 작성 단계가 한 문장 이상 넣게 (f05 벽면 콘센트 사례, 2026-12-07)
+        for h in pick_documents(hits, sp.pick_docs, skip_docs=set(), cutoff=cutoff,
+                                newer_than=newer_than):  # fmt: skip
+            if h.doc_id in used and h.doc_id not in sec.picked_docs:
+                sec.picked_docs.append(h.doc_id)
         for h in pick_documents(hits, sp.pick_docs, skip_docs=used, cutoff=cutoff,
                                 newer_than=newer_than):  # fmt: skip
             q = sp.doc_question.format(title=h.title.strip())
@@ -243,6 +249,8 @@ def _pick_and_ask(
                 errors += 1
                 continue
             _add_answer(sec, ans, reg, cutoff=cutoff)
+            if h.doc_id not in sec.picked_docs:
+                sec.picked_docs.append(h.doc_id)
             asked += 1
     if errors:
         log.info("research %s 문서 고르기 샅샅 오류 %d", sp.key, errors)

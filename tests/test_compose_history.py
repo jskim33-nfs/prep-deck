@@ -103,3 +103,23 @@ def test_failed_rewrite_falls_back_to_satsat_sentence() -> None:
     texts = [x.text for x in sec.sentences]
     assert "총 9개 마을 주민 312명이 대피했다." in texts and "제설 장비를 전진 배치했다." in texts
     assert sec.status == "ok" and not [c for c in deck.check if c.kind == "검증 실패"]
+
+
+def test_picked_docs_get_at_least_one_sentence() -> None:
+    """검색 상위에서 골라 다시 물은 문서(P-28)는 후보가 있으면 한 문장 이상 (평가 f04·f05)."""
+    fire = load_templates(REPO_ROOT / "templates")["fire-briefing"]
+    sec = DeckSection("cases", "유사 감정 사례", "internal")
+    for i in range(7):  # 보도자료 7문장
+        sec.claims.append(Claim(f"C{i + 1}", f"보도자료 내용 {i}", "quote", ["E1"], "fire", "q"))
+    sec.claims.append(Claim("C8", "골라 물은 문서 내용", "quote", ["E3"], "fire", "q2"))
+    sec.picked_docs = ["c" * 64]
+    # 자리가 있으면 덧붙임
+    compose_section(fire, sec, PickModel(["C1", "C2"]), {}, EV)
+    assert [x.from_claims for x in sec.sentences] == [["C1"], ["C2"], ["C8"]]
+    assert sec.sentences[-1].text == "골라 물은 문서 내용"
+    # 꽉 차면 같은 문서에서 여러 문장 나온 것 중 마지막을 비우고 넣음
+    compose_section(fire, sec, PickModel(["C1", "C2", "C3", "C4", "C5", "C6"]), {}, EV)
+    assert [x.from_claims[0] for x in sec.sentences] == ["C1", "C2", "C3", "C4", "C5", "C8"]
+    # 이미 들어갔으면 그대로
+    compose_section(fire, sec, PickModel(["C8", "C1"]), {}, EV)
+    assert [x.from_claims[0] for x in sec.sentences] == ["C8", "C1"]
