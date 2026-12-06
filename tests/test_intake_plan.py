@@ -51,10 +51,10 @@ def test_intake_keeps_grounded_values_and_scrubs_pii() -> None:
     )
     r = extract_slots(FIRE, FIRE_OV, m)
     assert r.slots == {"place": "아파트 주방 ○○로", "region": "", "product": "김치냉장고",
-                       "ignition": "김치냉장고 주변"}  # fmt: skip
+                       "model": "", "ignition": "김치냉장고 주변"}  # fmt: skip
     assert "place" in r.dropped and r.missing_required == []
     # 스키마는 틀의 칸 그대로
-    assert set(m.calls[0][2]["properties"]) == {"place", "region", "product", "ignition"}
+    assert set(m.calls[0][2]["properties"]) == {"place", "region", "product", "model", "ignition"}
 
 
 def test_intake_drops_values_not_in_overview() -> None:
@@ -157,7 +157,7 @@ def test_plan_model_failure_keeps_template_and_marks_blocked_sections() -> None:
     p = make_plan(FIRE, "주방 화재", empty, FakeModel(ModelError("x")))
     assert not p.model_ok
     rec = p.section("recall")
-    assert rec.queries == [] and rec.blocked_by == ["product"]  # 억지 질문 없이 막힌 칸만
+    assert rec.queries == [] and rec.blocked_by == ["product", "model"]  # 억지 질문 없이 막힌 칸만
     p = make_plan(FIRE, FIRE_OV, SLOTS, FakeModel(ModelError("x")))
     assert all(q.origin == "template" for s in p.sections for q in s.queries)
     assert p.section("recall").blocked_by == []

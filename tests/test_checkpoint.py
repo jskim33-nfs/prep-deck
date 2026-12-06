@@ -40,7 +40,11 @@ def _deck(t, section: str, texts: list[str], titles: list[str] | None = None) ->
         eid = f"E{i + 1}"
         ev[eid] = Evidence(eid, "admin", "a" * 64, i + 1, (titles or [""] * len(texts))[i], "u")
         sec.claims.append(Claim(f"C{i + 1}", text, "quote", [eid], "admin", "q"))
-    slots = {"disaster_kind": "태풍", "region": "누리도 바다솔시"} if t is DIS else dict(SLOTS)
+    slots = (
+        {"disaster_kind": "태풍", "region": "누리도 바다솔시"}
+        if t is DIS
+        else dict(SLOTS, model="합성모델")
+    )
     return Deck(t.name, t.title, "ov", slots, [sec], evidence=ev)
 
 
@@ -106,7 +110,7 @@ def test_target_split_balanced_asks_with_all_default() -> None:
     run_checkpoint(FIRE, deck, None, m)
     (q,) = deck.questions
     assert q.kind == "대상갈림" and q.default == ALL and deck.sections[0].excluded == []
-    assert "관련 제품·모델" in m.calls[0][0]  # 틀의 ask_if_split 칸으로 묻는다
+    assert "관련 제품" in m.calls[0][0]  # 틀의 ask_if_split 칸으로 묻는다
 
 
 def test_target_split_skewed_or_collecting_section_not_asked() -> None:
@@ -135,7 +139,10 @@ def test_model_failure_means_no_split_questions() -> None:
 
 def test_slot_questions_priority_and_affects() -> None:
     deck = build_deck(FIRE, OV, model=RuleModel({}), pool=pool(FakeSatsat()), user="kim")
-    assert deck.questions == []  # 칸이 다 있으면 묻지 않음
+    # 필수 칸은 다 있지만 제품 모델이 비었다 → 모델만 묻는다(ask_if_missing, 제품이 있을 때)
+    (q,) = deck.questions
+    assert q.slot == "model" and q.kind == "부족" and q.priority == 1
+    assert set(q.affects) == {"hypotheses", "recall"}  # {model}이 든 질의의 섹션만 다시 조사
 
     class NoProduct(RuleModel):
         def generate_json(self, system: str, user: str, schema: dict) -> dict:
@@ -147,6 +154,7 @@ def test_slot_questions_priority_and_affects() -> None:
     qs = {q.slot: q for q in deck.questions}
     assert qs["place"].priority == 0 and qs["product"].priority == 2
     assert "recall" in qs["product"].affects
+    assert "model" not in qs  # 제품이 없으면 모델은 묻지 않는다(ask_when)
     assert all(q.status == "open" for q in deck.questions)
 
 

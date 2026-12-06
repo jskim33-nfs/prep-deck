@@ -236,7 +236,7 @@ def test_compose_gets_slot_topic_not_overview() -> None:
             return {"sentences": []}
 
     compose_section(FIRE, sec, M(), {"product": "김치냉장고", "place": ""})
-    assert "이번 사건: 관련 제품·모델=김치냉장고" in seen[0] and "○○동" not in seen[0]
+    assert "이번 사건: 관련 제품=김치냉장고" in seen[0] and "○○동" not in seen[0]
     assert sec.status == "no_data"
 
 

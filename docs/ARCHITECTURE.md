@@ -144,7 +144,8 @@ title: 현장 감식 전 브리핑
 satsat: [fire, admin]            # 부를 샅샅 서버 (PREP_SATSAT의 이름)
 slots:                           # 개요에서 뽑을 칸. public만 외부 질의어 재료
   - {key: place, label: 장소 유형, required: true, public: true}
-  - {key: product, label: 관련 제품·모델, public: true, ask_if_split: true}
+  - {key: product, label: 관련 제품, public: true, ask_if_split: true}
+  - {key: model, label: 제품 모델·제조사·연료, public: true, ask_if_missing: true, ask_when: product}  # 비면 묻기(제품이 있을 때만)
   - {key: ignition, label: 발화 추정 부위}
 sections:                        # internal: 샅샅 하위 질문 1~3개 / live: 외부(틀당 하나)
   - key: hypotheses

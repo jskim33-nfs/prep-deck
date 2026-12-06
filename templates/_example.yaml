@@ -6,6 +6,7 @@ satsat: [admin]                  # 부를 샅샅 서버 이름 (PREP_SATSAT에 �
 
 slots:
   - {key: topic, label: 주제, required: true, public: true, hint: "회의 주제 낱말"}
+  # - {key: detail, label: 세부, ask_if_missing: true, ask_when: topic}  # (선택) 비어 있으면 묻기 — ask_when 칸이 채워졌을 때만
 
 sections:
   - key: background

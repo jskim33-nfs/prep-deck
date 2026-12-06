@@ -60,6 +60,9 @@ class Slot:
     required: bool = False
     public: bool = False  # 외부 질의어 재료로 쓸 수 있는 공개 칸 (사건·재난 이름, 지역, 제품)
     ask_if_split: bool = False  # 자료가 이 칸으로 갈리면 사용자에게 묻는다 (대상 갈림)
+    # 필수는 아니지만 비어 있으면 묻는다 (정보 부족, 예: 제품 모델명 — 리콜 해당 여부가 갈림)
+    ask_if_missing: bool = False
+    ask_when: str = ""  # ask_if_missing을 이 칸이 채워졌을 때만 (예: 제품이 있을 때만 모델을 묻기)
     hint: str = ""  # 개요에서 뽑을 때 LLM에 줄 설명
 
 
@@ -189,6 +192,8 @@ def _build(raw: dict, fname: str) -> Template:
                 required=bool(s.get("required", False)),
                 public=bool(s.get("public", False)),
                 ask_if_split=bool(s.get("ask_if_split", False)),
+                ask_if_missing=bool(s.get("ask_if_missing", False)),
+                ask_when=str(s.get("ask_when") or ""),
                 hint=str(s.get("hint", "")),
             )
             for s in raw.get("slots") or []
@@ -251,6 +256,13 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
     for k in keys:
         if not _KEY_RE.match(k):
             raise bad(f"칸 key '{k}'가 올바르지 않습니다.")
+    for sl in t.slots:
+        if sl.ask_if_missing and sl.required:
+            raise bad(f"칸 '{sl.key}'는 required라 ask_if_missing이 필요 없습니다.")
+        if sl.ask_when and (
+            not sl.ask_if_missing or sl.ask_when == sl.key or sl.ask_when not in keys
+        ):
+            raise bad(f"칸 '{sl.key}'의 ask_when은 ask_if_missing 칸에, 다른 칸 key로 씁니다.")
 
     skeys = [s.key for s in t.sections]
     if len(set(skeys)) != len(skeys):

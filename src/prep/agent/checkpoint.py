@@ -9,7 +9,8 @@
 - 모델은 갈림 후보를 찾기만 하고, 값·이름이 후보 문장에 실제로 있는지는 코드가 확인한다.
 
 종류 (중요도)
-- 정보 부족(0: 필수 칸 / 2: 칸이 비어 막힌 섹션): 칸을 글로 받는다. 기본 = 칸 없이 진행.
+- 정보 부족(0: 필수 칸 / 1: 틀의 ask_if_missing 칸 / 2: 칸이 비어 막힌 섹션): 칸을 글로 받는다.
+  기본 = 칸 없이 진행. ask_when이 있으면 그 칸이 채워졌을 때만(제품이 있을 때만 모델 묻기).
 - 값 갈림(1): 같은 항목의 숫자가 근거마다 다름. 기본 = 최종보·확정 등 가장 최근, 모르면 모두 표시.
 - 대상 갈림(3): 같은 종류의 다른 대상(모델·지역 등, 틀의 ask_if_split 칸)으로 비슷한 비중으로 갈림.
   기본 = 모두 넣고 대상을 밝혀 쓰기. 여러 사례를 모으는 섹션(target_split: false)은 묻지 않는다.
@@ -256,7 +257,11 @@ def _section_splits(t: Template, deck: Deck, sec: DeckSection, model: JsonModel)
 def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question]:
     asked = {q.slot for q in deck.questions if q.kind == "부족"}
     blocked = {k for s in deck.sections for k in s.blocked_by}
-    keys = [k for k in [*deck.missing_required, *sorted(blocked)] if k not in asked]
+    wanted = [sl.key for sl in t.slots if sl.ask_if_missing and not deck.slots.get(sl.key)
+              and (not sl.ask_when or deck.slots.get(sl.ask_when))]  # fmt: skip
+    keys = [k for k in [*deck.missing_required, *wanted, *sorted(blocked)] if k not in asked]
+    # 막힌 칸이라도 ask_when 칸이 비면 묻지 않는다(제품을 모르는데 모델부터 묻지 않게)
+    keys = [k for k in keys if not t.slot(k).ask_when or deck.slots.get(t.slot(k).ask_when)]
     out: list[Question] = []
     for key in dict.fromkeys(keys):
         affects = [s.key for s in t.sections if s.kind == "internal"
@@ -267,7 +272,8 @@ def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question
         hint = f" ({slot.hint})" if slot.hint else ""
         out.append(Question(
             "", "부족", "", f"{slot.label}을(를) 알려 주세요.{hint}",
-            [Option("", "모름 — 그 정보 없이 정리")], "", 0 if slot.required else 2,
+            [Option("", "모름 — 그 정보 없이 정리")], "",
+            0 if slot.required else 1 if slot.ask_if_missing else 2,
             slot=key, item=slot.label, affects=affects,
         ))  # fmt: skip
     return out

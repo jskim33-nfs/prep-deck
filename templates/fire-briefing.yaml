@@ -15,10 +15,16 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     public: true
     hint: "시·군·구까지만. 동·번지·도로명 주소는 넣지 않음"
   - key: product
-    label: 관련 제품·모델
+    label: 관련 제품
     public: true
     ask_if_split: true
-    hint: "발화 관련 제품군·브랜드·모델명 (예: 김치냉장고, 부탄캔, 전기차)"
+    hint: "발화 관련 제품군·차종만 (예: 김치냉장고, 부탄캔, 승용차, 전기차). 모델명·제조사는 model 칸에"
+  - key: model
+    label: 제품 모델·제조사·연료
+    public: true
+    ask_if_missing: true           # 모델·연식에 따라 리콜 해당·가설이 갈린다 (전기차/내연기관 등)
+    ask_when: product              # 관련 제품이 있을 때만 묻는다 (부탄캔·멀티탭처럼 없으면 안 물음)
+    hint: "개요에 적힌 모델명·제조사·연식·연료 방식(전기차·하이브리드·내연기관)만. 없으면 비움"
   - key: ignition
     label: 발화 추정 부위
     hint: "개요에 적힌 소훼가 심한 곳·발화 추정 기기 (예: 엔진룸, 멀티탭 주변)"
@@ -28,7 +34,7 @@ sections:
     title: 확인할 발화 가설과 볼 것
     satsat: [fire]
     queries:
-      - "{product} 화재 감정 SOP 확인할 점"
+      - "{product} {model} 화재 감정 SOP 확인할 점"
       - "{place} {ignition} 발화 시 전기적 특이점"
       - "{product} {ignition} 발화 가설 감식 방법"
     note: "가설마다 현장에서 볼 것을 SOP 근거로. 원인을 판정하지 않는다"
@@ -41,12 +47,14 @@ sections:
       - "{place} {ignition} 화재 사례"
   - key: recall
     title: 제품 리콜
+    target_split: false   # 여러 모델의 리콜을 함께 보여 줌 → 모델은 model 칸 질문으로 묻는다
     satsat: [fire]
     queries:
-      - "{product} 리콜"
+      - "{product} {model} 리콜"
     note: "자료가 없으면 '자료에서 확인되지 않음'"
   - key: admin_record
     title: 관련 행정 자료(재난문자·보도자료)
+    target_split: false   # 여러 사건의 보도자료·문자를 모으는 섹션
     satsat: [admin]
     queries:
       - "{product} 화재 예방 보도자료"
