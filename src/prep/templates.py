@@ -63,6 +63,9 @@ class Slot:
     # 필수는 아니지만 비어 있으면 묻는다 (정보 부족, 예: 제품 모델명 — 리콜 해당 여부가 갈림)
     ask_if_missing: bool = False
     ask_when: str = ""  # ask_if_missing을 이 칸이 채워졌을 때만 (예: 제품이 있을 때만 모델을 묻기)
+    # ask_if_missing을 이 섹션에서 자료가 나왔을 때만 (예: 리콜 자료가 있을 때만 모델을 묻기 —
+    # 리콜이 없으면 모델을 알아도 덱이 달라지지 않음)
+    ask_if_found: str = ""
     hint: str = ""  # 개요에서 뽑을 때 LLM에 줄 설명
 
 
@@ -194,6 +197,7 @@ def _build(raw: dict, fname: str) -> Template:
                 ask_if_split=bool(s.get("ask_if_split", False)),
                 ask_if_missing=bool(s.get("ask_if_missing", False)),
                 ask_when=str(s.get("ask_when") or ""),
+                ask_if_found=str(s.get("ask_if_found") or ""),
                 hint=str(s.get("hint", "")),
             )
             for s in raw.get("slots") or []
@@ -288,6 +292,13 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             for name in _placeholders(q, fname):
                 if name not in keys:
                     raise bad(f"섹션 '{s.key}' 질문의 '{{{name}}}'은 정의된 칸이 아닙니다.")
+
+    internal = {s.key for s in t.sections if s.kind == "internal"}
+    for sl in t.slots:
+        if sl.ask_if_found and (not sl.ask_if_missing or sl.ask_if_found not in internal):
+            raise bad(
+                f"칸 '{sl.key}'의 ask_if_found는 ask_if_missing 칸에, 내부 섹션 key로 씁니다."
+            )
 
     if set(t.policy) != set(TIERS):
         raise bad("policy에는 R1~R5가 모두 있어야 합니다.")

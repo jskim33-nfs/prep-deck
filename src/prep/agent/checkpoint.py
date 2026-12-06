@@ -11,6 +11,7 @@
 종류 (중요도)
 - 정보 부족(0: 필수 칸 / 1: 틀의 ask_if_missing 칸 / 2: 칸이 비어 막힌 섹션): 칸을 글로 받는다.
   기본 = 칸 없이 진행. ask_when이 있으면 그 칸이 채워졌을 때만(제품이 있을 때만 모델 묻기).
+  ask_if_found가 있으면 그 섹션에서 자료가 나왔을 때만(리콜 자료가 있을 때만 모델 묻기).
 - 값 갈림(1): 같은 항목의 숫자가 근거마다 다름. 기본 = 최종보·확정 등 가장 최근, 모르면 모두 표시.
 - 대상 갈림(3): 같은 종류의 다른 대상(모델·지역 등, 틀의 ask_if_split 칸)으로 비슷한 비중으로 갈림.
   기본 = 모두 넣고 대상을 밝혀 쓰기. 여러 사례를 모으는 섹션(target_split: false)은 묻지 않는다.
@@ -262,6 +263,9 @@ def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question
     keys = [k for k in [*deck.missing_required, *wanted, *sorted(blocked)] if k not in asked]
     # 막힌 칸이라도 ask_when 칸이 비면 묻지 않는다(제품을 모르는데 모델부터 묻지 않게)
     keys = [k for k in keys if not t.slot(k).ask_when or deck.slots.get(t.slot(k).ask_when)]
+    # ask_if_found: 그 섹션에서 자료가 나왔을 때만 (리콜이 없으면 모델을 물어도 덱이 같음)
+    found = {sec.key for sec in deck.sections if sec.claims}
+    keys = [k for k in keys if not t.slot(k).ask_if_found or t.slot(k).ask_if_found in found]
     out: list[Question] = []
     for key in dict.fromkeys(keys):
         affects = [s.key for s in t.sections if s.kind == "internal"

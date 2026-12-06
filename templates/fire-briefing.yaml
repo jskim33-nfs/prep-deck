@@ -23,7 +23,8 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     label: 제품 모델·제조사·연료
     public: true
     ask_if_missing: true           # 모델·연식에 따라 리콜 해당·가설이 갈린다 (전기차/내연기관 등)
-    ask_when: product              # 관련 제품이 있을 때만 묻는다 (부탄캔·멀티탭처럼 없으면 안 물음)
+    ask_when: product              # 관련 제품이 있을 때만 묻는다
+    ask_if_found: recall           # 리콜 자료가 나왔을 때만 (없으면 모델을 알아도 덱이 같음)
     hint: "개요에 적힌 모델명·제조사·연식·연료 방식(전기차·하이브리드·내연기관)만. 없으면 비움"
   - key: ignition
     label: 발화 추정 부위

@@ -139,10 +139,9 @@ def test_model_failure_means_no_split_questions() -> None:
 
 def test_slot_questions_priority_and_affects() -> None:
     deck = build_deck(FIRE, OV, model=RuleModel({}), pool=pool(FakeSatsat()), user="kim")
-    # 필수 칸은 다 있지만 제품 모델이 비었다 → 모델만 묻는다(ask_if_missing, 제품이 있을 때)
-    (q,) = deck.questions
-    assert q.slot == "model" and q.kind == "부족" and q.priority == 1
-    assert set(q.affects) == {"hypotheses", "recall"}  # {model}이 든 질의의 섹션만 다시 조사
+    # 모델 칸은 비었지만 리콜 자료가 없다 → 묻지 않음(ask_if_found, tests/test_ask_missing.py)
+    assert not next(s for s in deck.sections if s.key == "recall").claims
+    assert deck.questions == []
 
     class NoProduct(RuleModel):
         def generate_json(self, system: str, user: str, schema: dict) -> dict:
