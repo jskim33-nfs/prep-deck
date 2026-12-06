@@ -329,3 +329,7 @@ def test_region_split_below_district_not_asked() -> None:
     deck = _deck(DIS, "messages", texts)
     run_checkpoint(DIS, deck, None, SplitModel(out))
     assert [q.kind for q in deck.questions] == ["대상갈림"]
+    # 태풍 이름이 '리'로 끝나도 마을 이름이 아니다 (평가 d01: 태풍 '누리')
+    from prep.agent.checkpoint import _below_district
+
+    assert not _below_district("태풍 '누리'") and _below_district("윤슬동, 미르동")
