@@ -46,6 +46,7 @@ class SectionPlan:
     servers: tuple[str, ...]  # 부를 샅샅 서버 (live는 빈 값)
     queries: list[SubQuery] = field(default_factory=list)
     blocked_by: list[str] = field(default_factory=list)  # 비어서 틀 질문을 막은 칸
+    recent_days: int = 0  # 틀 섹션 recent_days — 이보다 오래된 문서만 근거면 후보에서 뺌
 
 
 @dataclass
@@ -171,7 +172,8 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
             seen.add(k)
             qs.append(SubQuery(q, "model"))
         blocked = [] if qs else _empty_slots(t, slots, s.key)
-        sections.append(SectionPlan(s.key, s.title, "internal", s.servers(t.satsat), qs, blocked))
+        sections.append(SectionPlan(s.key, s.title, "internal", s.servers(t.satsat), qs, blocked,
+                                    s.recent_days))  # fmt: skip
     plan = Plan(sections, model_ok)
     log.info("plan 섹션 %d, 하위 질문 %d", len(sections), plan.query_count)
     return plan
@@ -242,6 +244,7 @@ def plan_from_dict(raw: dict) -> Plan:
                 tuple(s["servers"]),
                 [SubQuery(q["text"], q["origin"]) for q in s["queries"]],
                 list(s["blocked_by"]),
+                int(s.get("recent_days", 0)),
             )  # fmt: skip
             for s in raw["sections"]
         ],

@@ -33,6 +33,7 @@ SECTION_KINDS = ("internal", "live")
 RESERVED_SECTIONS = frozenset({"meeting", "summary", "qa", "check", "sources"})
 MAX_QUESTIONS_LIMIT = 3  # PRD: 한 번에 최대 3개
 MAX_QUERIES_PER_SECTION = 3  # ARCHITECTURE 4: 섹션당 1~3개
+MAX_RECENT_DAYS = 365  # 섹션 recent_days 상한
 # 예상 질문과 답 (PRD 5절 5번): 틀의 `qa:`가 있으면 코드가 실시간 구획 뒤에 붙이는 공통 섹션
 QA_KEY = "qa"
 QA_TITLE = "예상 질문과 답"
@@ -72,6 +73,9 @@ class Section:
     note: str = ""  # 작성 단계에 줄 섹션 설명 (무엇을 모으는지)
     # 점검 단계가 '대상 갈림'(다른 모델·지역 등)을 묻는가. 원래 여러 사건을 모으는 섹션은 false
     target_split: bool = True
+    # 이 섹션은 최근 며칠 안 문서만 근거로 (샅샅 문서 날짜, D-46). 0 = 따지지 않음.
+    # '현재 상황'처럼 지금 사건만 모으는 섹션에 — 같은 지역 지난 사건 보고를 지금 일로 쓰지 않게
+    recent_days: int = 0
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -195,6 +199,7 @@ def _build(raw: dict, fname: str) -> Template:
                 satsat=tuple(str(x) for x in s.get("satsat") or []),
                 note=str(s.get("note", "")),
                 target_split=bool(s.get("target_split", True)),
+                recent_days=int(s.get("recent_days") or 0),
             )
             for s in need(raw, "sections", "최상위")
         )
@@ -259,6 +264,8 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             raise bad(f"실시간 섹션 '{s.key}'에는 queries를 두지 않습니다(외부 질의어는 query.py).")
         if len(s.queries) > MAX_QUERIES_PER_SECTION:
             raise bad(f"섹션 '{s.key}'의 하위 질문은 {MAX_QUERIES_PER_SECTION}개까지입니다.")
+        if not 0 <= s.recent_days <= MAX_RECENT_DAYS or (s.recent_days and s.kind == "live"):
+            raise bad(f"섹션 '{s.key}'의 recent_days는 내부 섹션에만 0~{MAX_RECENT_DAYS}일입니다.")
         for q in s.queries:
             for name in _placeholders(q, fname):
                 if name not in keys:

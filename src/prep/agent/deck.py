@@ -41,6 +41,7 @@ class Evidence:
     url: str  # 샅샅 원본 화면
     tier: str = "R1"  # 검증 단계가 쪽 글을 보고 R2로 낮출 수 있음
     ai_read: bool = False  # 쪽 원문 글자 없이 AI 판독·그림 설명만
+    doc_date: str = ""  # 샅샅 문서 날짜 '2025-11-05'·'2025-11'·'2025' (D-46), 모르면 ""
 
 
 @dataclass
@@ -154,6 +155,8 @@ class DeckSection:
     excluded: list[str] = field(default_factory=list)  # 질문 답(기본값 포함)으로 뺀 후보 C…
     retried: int = 0  # 못 찾아 질문을 바꿔 다시 물은 수 (PRD 4.2 P1)
     retry_found: int = 0  # 그중 근거를 찾은 수
+    stale: int = 0  # recent_days보다 오래된 문서만 근거라 뺀 후보 문장 수 (지난 사건 보고)
+    recent_days: int = 0  # 이 섹션이 따진 기간 (틀 설정, 화면 안내용)
 
 
 @dataclass
@@ -198,6 +201,14 @@ class Deck:
 
 
 # ───────── 저장용 변환 (암호화 DB에 JSON으로) ─────────
+
+
+def no_data_reason(s: DeckSection) -> str:
+    """빈 섹션의 이유. recent_days로 지난 사건 보고만 뺀 경우 그렇다고 알린다."""
+    if s.stale and not s.sentences:
+        return (f"{NO_DATA_TEXT} — 최근 {s.recent_days}일 안 내부 보고 없음"
+                f"(지난 사건 보고 {s.stale}건은 뺌)")  # fmt: skip
+    return NO_DATA_TEXT
 
 
 def deck_to_dict(d: Deck) -> dict:

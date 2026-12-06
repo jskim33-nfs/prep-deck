@@ -227,7 +227,7 @@ function renderDeck(d) {
       el("li", { id: `src-${e.id}` },
         el("span", { class: "n", text: String(e.n) }),
         el("span", {}, el("a", { href: e.url, target: "_blank", rel: "noopener noreferrer", text: e.title || "(제목 없음)" }),
-          el("span", { class: "src", text: ` ${e.page}쪽 · ${SERVER[e.server] || e.server}${e.ai_read ? " · AI 판독" : ""}` })))))
+          el("span", { class: "src", text: ` ${e.page}쪽 · ${SERVER[e.server] || e.server}${e.doc_date ? ` · ${e.doc_date}` : ""}${e.ai_read ? " · AI 판독" : ""}` })))))
     : el("p", { class: "none", text: "본문에 쓴 근거가 없습니다." })));
 
   sheet.replaceChildren(...parts.flat().filter(Boolean)); // decided()는 문단 배열을 돌려준다

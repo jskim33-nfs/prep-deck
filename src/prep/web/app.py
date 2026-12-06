@@ -39,7 +39,7 @@ from satsat.store.storage import Storage
 from satsat.store.workdir import WorkdirError
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
-from prep.agent.deck import NO_DATA_TEXT, Deck, Question
+from prep.agent.deck import Deck, Question, no_data_reason
 from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
 from prep.agent.pipeline import Job, new_job
@@ -195,7 +195,7 @@ def deck_view(
         view = {
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
             "sentences": [sent(x) for x in s.sentences],
-            "empty_text": NO_DATA_TEXT if s.kind == "internal" and not s.sentences else "",
+            "empty_text": no_data_reason(s) if s.kind == "internal" and not s.sentences else "",
             "editable": editable(t, s.key),
             "removed": sum(1 for x in deck.removed_sentences if x.section == s.key),
         }  # fmt: skip
@@ -277,6 +277,7 @@ def deck_view(
                 "url": e.url,
                 "tier": e.tier,
                 "ai_read": e.ai_read,
+                "doc_date": e.doc_date,
             }
             for e in used
         ],  # fmt: skip

@@ -31,6 +31,7 @@ sections:
       - "{disaster_name} {region} {disaster_kind} 상황보고"
       - "{region} {disaster_kind} 피해 현황"
     note: "이번 사건의 내부 보고만. 과거 사건의 숫자를 이번 사건 것으로 쓰지 않는다. 보고 차수·기준 시각 표시"
+    recent_days: 14       # 최근 14일 안 문서만 근거로 (샅샅 문서 날짜) — 같은 지역 지난 사건 보고를 지금 일로 쓰지 않게
   - key: past
     title: 과거 유사 재난 대응
     target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음

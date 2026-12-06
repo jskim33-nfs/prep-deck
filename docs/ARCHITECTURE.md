@@ -96,7 +96,7 @@
 | 요청자 | `X-On-Behalf-Of: <PREP 사용자>`(계정 이름 규칙) → 샅샅 감사 로그에 `svc:prep/<사용자>` | **있음** |
 | 속도 제한 | `svc_*` 한도(사람의 5배) | **있음** |
 | 답변 | `POST /api/answer` (문장·근거 번호·원문 인용/AI 요약) | 있음 |
-| 검색 | `GET /api/search` — 쪽마다 `snippet_source`(text·ocr·figure) 있음. 문서 등급·날짜는 샅샅이 아직 매기지 않음 | 일부 있음 |
+| 검색 | `GET /api/search` — 쪽마다 `snippet_source`(text·ocr·figure), 문서 날짜 `doc_date`·`date_source`(샅샅 D-46, 답변 근거·쪽 API에도). 문서 등급은 샅샅이 아직 매기지 않음 | 일부 있음 |
 | 근거 글 | `GET /api/page/{doc}/{p}` — 쪽 글(`text`)·AI 판독(`ocr`)·그림 설명(`figure`). 검증과 R2 판단에 씀(답변 근거에는 `snippet_source`가 없음) | **있음** |
 | 원본 링크 | `/view?doc=…&p=…` (사용자가 샅샅에도 로그인돼 있어야, Q2) | 있음 |
 | 리콜 | 화재 팩 외부 자료 매칭 결과 | API 노출 확인 필요 |

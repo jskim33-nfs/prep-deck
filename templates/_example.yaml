@@ -11,6 +11,7 @@ sections:
   - key: background
     title: 배경
     queries: ["{topic} 추진 배경"]          # 섹션당 하위 질문 3개까지, {칸}은 위 slots의 key
+    # recent_days: 14                     # (선택) 최근 며칠 안 문서만 근거로 — '현재 상황'처럼 지금 일만 모을 때
   # 외부 자료를 쓰려면: kind: live 섹션 + external_sources + 그 등급을 빼지 않는 policy
   # - {key: live, title: 실시간 상황(외부), kind: live}
 

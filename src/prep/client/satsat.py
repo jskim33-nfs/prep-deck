@@ -89,6 +89,7 @@ class SearchHit:
     snippet_source: str  # text(원문) · ocr(AI 판독) · figure(AI 그림 설명) → 등급 R1/R2 구분
     low: bool = False  # 샅샅 재정렬이 '관련 낮을 수 있음'으로 접은 결과
     group: str = ""  # 유사 중복 묶음 (같은 문서의 다른 판)
+    doc_date: str = ""  # 샅샅 문서 날짜 '2025-11-05'·'2025-11'·'2025' (D-46), 모르면 ""
 
     @property
     def is_ai_read(self) -> bool:
@@ -109,6 +110,7 @@ class AnswerEvidence:
     doc_id: str
     page_no: int
     title: str
+    doc_date: str = ""  # 샅샅 문서 날짜 (D-46), 모르면 ""
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,7 @@ class PageText:
     ocr_text: str = ""  # AI 판독 (원문 아님)
     figure: str = ""  # AI 그림 설명 (원문 아님)
     doc_name: str = ""
+    doc_date: str = ""  # 샅샅 문서 날짜 (D-46), 모르면 ""
 
 
 @dataclass
@@ -226,6 +229,7 @@ class SatsatClient:
                     snippet_source=str(h.get("snippet_source", "text")),
                     low=bool(h.get("low", False)),
                     group=str(h.get("group", "")),
+                    doc_date=_date(h.get("doc_date")),
                 )
                 for h in data["hits"]
             )
@@ -256,8 +260,12 @@ class SatsatClient:
                 ),
                 evidence=tuple(
                     AnswerEvidence(
-                        int(e["n"]), str(e["doc_id"]), int(e["page_no"]), str(e.get("title", ""))
-                    )  # fmt: skip
+                        int(e["n"]),
+                        str(e["doc_id"]),
+                        int(e["page_no"]),
+                        str(e.get("title", "")),
+                        _date(e.get("doc_date")),
+                    )
                     for e in data.get("evidence", ())
                 ),
                 model=str(data.get("model", "")),
@@ -281,6 +289,7 @@ class SatsatClient:
             ocr_text=str(ocr.get("text", "") if isinstance(ocr, dict) else ""),
             figure=str(data.get("figure") or ""),
             doc_name=str((data.get("doc") or {}).get("name", "")),
+            doc_date=_date(data.get("doc_date")),
         )
 
     # ── 공통 ──
@@ -337,6 +346,14 @@ class SatsatClient:
             raise SatsatBadRequest(self.name, f"샅샅이 요청을 거부했습니다({status}).", status)
         assert last is not None
         raise last
+
+
+_DATE_RE = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
+
+
+def _date(v: object) -> str:
+    """샅샅 문서 날짜(D-46) — 'YYYY'·'YYYY-MM'·'YYYY-MM-DD'만 받고 나머지는 모름("")."""
+    return v if isinstance(v, str) and _DATE_RE.fullmatch(v) else ""
 
 
 def _check_query(server: str, q: str) -> str:

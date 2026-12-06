@@ -21,7 +21,14 @@ from dataclasses import dataclass
 
 from prep.agent.checkpoint import run_checkpoint, trust_questions
 from prep.agent.compose import compose_section, pick_summary
-from prep.agent.deck import NO_DATA_TEXT, CheckItem, Deck, deck_from_dict, deck_to_dict
+from prep.agent.deck import (
+    NO_DATA_TEXT,
+    CheckItem,
+    Deck,
+    deck_from_dict,
+    deck_to_dict,
+    no_data_reason,
+)
 from prep.agent.edit import apply_edits
 from prep.agent.external import OnQuery, no_audit, run_external
 from prep.agent.intake import extract_slots
@@ -229,4 +236,4 @@ def _collect_checks(t: Template, deck: Deck) -> None:
             deck.check.append(CheckItem("정보 부족", s.key, s.title, why))
         elif s.status in ("no_data", "failed") and s.kind == "internal" and not s.claims:
             # 후보가 있었는데 다 뺀 섹션은 '섹션 제외' 한 줄로 충분
-            deck.check.append(CheckItem("자료 없음", s.key, s.title, NO_DATA_TEXT))
+            deck.check.append(CheckItem("자료 없음", s.key, s.title, no_data_reason(s)))
