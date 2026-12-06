@@ -8,7 +8,7 @@
 - 중복: 같은 소식을 여러 언론이 낸 것(제목 두 글자 묶음 겹침 ≥ DUP_SIMILARITY) → 먼저 온 하나만
 - 남은 것 중 MAX_KEEP건까지
 날짜로는 거르지 않는다(사용자 2026-12-06: 사전 준비 자료라 과거 보도도 쓸모 있다). 대신 게시 시각이
-RECENT_DAYS 안이면 '최신 보도', 아니면 '과거 보도 · 약 N개월 전 — 지금 상황이 아닐 수 있음'으로
+RECENT_DAYS 안이면 '최신 보도', 아니면 '과거 보도 · 약 N개월 전'으로
 표시해, 과거 보도가 지금 상황처럼 읽히지 않게 한다(`age_label`).
 """
 
@@ -110,7 +110,7 @@ def age_label(published_at: str, fetched_at: str) -> tuple[bool | None, str]:
     days = max((got - pub).days, 0)
     if days <= RECENT_DAYS:
         return True, f"최신 보도 · {RECENT_DAYS}일 안"
-    return False, f"과거 보도 · {_ago(days)} — 지금 상황이 아닐 수 있음"
+    return False, f"과거 보도 · {_ago(days)}"
 
 
 def live_age_note(items: list[ExternalItem]) -> str:

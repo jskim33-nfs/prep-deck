@@ -52,7 +52,7 @@ def test_age_label_marks_recent_and_past_reports() -> None:
     got = NOW.isoformat()
     assert age_label((NOW - timedelta(days=3)).isoformat(), got) == (True, "최신 보도 · 14일 안")
     old, text = age_label((NOW - timedelta(days=280)).isoformat(), got)
-    assert old is False and text == "과거 보도 · 약 9개월 전 — 지금 상황이 아닐 수 있음"
+    assert old is False and text == "과거 보도 · 약 9개월 전"
     assert age_label((NOW - timedelta(days=800)).isoformat(), got)[1].startswith(
         "과거 보도 · 약 2년 전"
     )
