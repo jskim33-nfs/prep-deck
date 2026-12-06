@@ -123,3 +123,18 @@ def test_picked_docs_get_at_least_one_sentence() -> None:
     # 이미 들어갔으면 그대로
     compose_section(fire, sec, PickModel(["C8", "C1"]), {}, EV)
     assert [x.from_claims[0] for x in sec.sentences] == ["C8", "C1"]
+
+
+def test_claim_terms_keep_only_on_topic_claims() -> None:
+    """리콜 섹션(claim_terms): 리콜 이야기가 없는 후보는 쓰지 않는다 (평가 f05)."""
+    fire = load_templates(REPO_ROOT / "templates")["fire-briefing"]
+    assert "리콜" in fire.section("recall").claim_terms
+    sec = DeckSection("recall", "제품 리콜", "internal")
+    c1 = Claim("C1", "멀티탭 접점부 발열로 절연이 파괴된다.", "quote", ["E1"], "fire", "q")
+    c2 = Claim("C2", "합성 멀티탭 모델은 2025년 리콜을 했다.", "quote", ["E1"], "fire", "q")
+    sec.claims = [c1, c2]
+    compose_section(fire, sec, PickModel(["C1", "C2"]), {}, EV)
+    assert [x.from_claims for x in sec.sentences] == [["C2"]]
+    sec.claims = sec.claims[:1]
+    compose_section(fire, sec, PickModel(["C1"]), {}, EV)
+    assert sec.sentences == [] and sec.status == "no_data"

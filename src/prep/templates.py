@@ -129,6 +129,9 @@ class Section:
     # 같은 보고 묶음(1보·2보·최종보)은 최종보 하나만. 0 = 안 함
     pick_docs: int = 0
     doc_question: str = ""  # 고른 문서에 물을 질문 틀, {title} 하나 (기본 DEFAULT_DOC_QUESTION)
+    # 이 낱말 중 하나가 든 후보만 이 섹션 재료로 (비우면 모두). 리콜 섹션에 멀티탭 발화 원리
+    # 문장이 들어간 적이 있다(평가 f05, 2026-12-07) — 주제가 좁은 섹션에
+    claim_terms: tuple[str, ...] = ()
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -274,6 +277,7 @@ def _build(raw: dict, fname: str) -> Template:
                 history=bool(s.get("history", False)),
                 pick_docs=int(s.get("pick_docs") or 0),
                 doc_question=str(s.get("doc_question") or ""),
+                claim_terms=tuple(str(w) for w in s.get("claim_terms") or []),
             )
             for s in need(raw, "sections", "최상위")
         )

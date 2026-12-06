@@ -91,6 +91,7 @@ sections:
     queries:
       - "{product} {model} 리콜"
     note: "자료가 없으면 '자료에서 확인되지 않음'"
+    claim_terms: [리콜, 회수, 결함, 시정, 무상 수리, 무상수리, 교환, 판매 중지, 판매중지]   # 리콜 이야기가 든 후보만 (평가 f05)
   - key: admin_record
     title: 관련 행정 자료(재난문자·보도자료)
     target_split: false   # 여러 사건의 보도자료·문자를 모으는 섹션

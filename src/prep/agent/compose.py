@@ -102,7 +102,7 @@ def _user(
     topic = ", ".join(f"{t.slot(k).label}={v}" for k, v in slots.items() if v)
     lines.append(f"이번 사건: {topic or '정보 없음'}")
     lines.append("후보 문장:")
-    claims = usable(sec)[:MAX_CLAIMS_TO_MODEL]
+    claims = on_topic(t, sec)[:MAX_CLAIMS_TO_MODEL]
     if s.history and evidence:
         groups: dict[str, list[Claim]] = {}
         for c in claims:
@@ -183,6 +183,13 @@ def _cover_picked_docs(
     return out
 
 
+def on_topic(t: Template, sec: DeckSection) -> list[Claim]:
+    """쓸 수 있는 후보 중 틀 섹션 claim_terms 낱말이 든 것만 (비우면 모두)."""
+    claims = usable(sec)
+    terms = t.section(sec.key).claim_terms if sec.key != QA_KEY else ()
+    return [c for c in claims if any(w in c.text for w in terms)] if terms else claims
+
+
 def usable(sec: DeckSection) -> list[Claim]:
     """질문 답(기본값 포함)으로 뺀 후보를 뺀 나머지."""
     return [c for c in sec.claims if c.id not in sec.excluded]
@@ -208,7 +215,7 @@ def compose_section(
 ) -> bool:  # fmt: skip
     """섹션 문장을 채운다. 모델 결과를 썼으면 True."""
     sec.sentences = []
-    claims_ok = usable(sec)
+    claims_ok = on_topic(t, sec)
     if sec.kind != "internal" or not claims_ok:
         if sec.kind == "internal" and sec.status == "ok":
             sec.status = "no_data"
