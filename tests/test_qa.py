@@ -147,7 +147,7 @@ def test_view_and_export_show_question_then_answers() -> None:
     assert all("qa" not in s for s in v["sections"] if s["key"] != QA_KEY)
 
     doc = build_export(deck, FIRE)
-    lines = [b.text for b in doc.blocks]
+    lines = [b.strong + b.text for b in doc.blocks]
     i = lines.index(f"문) {Q_COUNT}")
     assert lines[i + 1].startswith("○ 2025년") and doc.blocks[i + 1].notes  # 답은 각주
     assert not doc.blocks[i].notes  # 질문(묻는 말)은 근거 없음

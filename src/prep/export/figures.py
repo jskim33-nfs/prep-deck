@@ -1,9 +1,11 @@
-"""내보내기 그림: 샅샅 쪽 이미지를 받아 한글이 읽는 png로 (P-32).
+"""내보내기 재료를 샅샅에서 받기 (P-32·P-33): 근거 쪽 글·그림 설명(원문 발췌·그림 고르기)과
+고른 그림.
 
-- 고르는 것은 `doc.figure_candidates`(근거 쪽 중 샅샅이 그림·사진을 본 쪽, 섹션마다 하나).
-- 이미지는 샅샅 API로만(쪽 API가 준 '/img/<id>', 서비스 토큰 + 요청자). 샅샅 워터마크(열람자·시각)는
-  그대로 둔다. 받은 바이트는 메모리에서 바꾸고, 파일은 한글 단계가 암호화 작업 폴더에서만 쓴다.
-- 그림을 못 받아도 내보내기는 계속한다(그림 없이). 로그엔 숫자만.
+- 쪽 글·그림·이미지는 샅샅 API로만(쪽 API, '/img/<id>', 서비스 토큰 + 요청자). 샅샅
+  워터마크(열람자·시각)는 그대로 둔다. 받은 것은 메모리에서만 다루고, 파일은 한글 단계가
+  암호화 작업 폴더에서만 쓴다.
+- 고르는 규칙은 `export.material.pick_figures`(관련도·섹션당·문서당 장수).
+- 못 받은 쪽·그림은 빼고 내보내기는 계속한다. 로그엔 숫자만.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import logging
 
 from prep.agent.deck import Deck
 from prep.client.satsat import SatsatError, SatsatPool
-from prep.export.doc import figure_candidates
+from prep.export.material import PageInfo, pick_figures
 
 log = logging.getLogger(__name__)
 
@@ -36,20 +38,31 @@ def to_png(data: bytes, max_px: int = MAX_PX) -> bytes:
     return out.getvalue()
 
 
-def fetch_figures(deck: Deck, pool: SatsatPool, user: str) -> dict[str, bytes]:
-    """근거 id → png. 받지 못한 그림은 빠진다."""
-    out: dict[str, bytes] = {}
+def fetch_material(
+    deck: Deck, pool: SatsatPool, user: str
+) -> tuple[dict[str, PageInfo], dict[str, bytes]]:
+    """(근거 id → 쪽 글·그림 설명, 근거 id → png). 덱 문장이 쓴 근거만."""
+    pages: dict[str, PageInfo] = {}
+    images: dict[str, str] = {}
     failed = 0
-    for _, eid in figure_candidates(deck):
-        ev = deck.evidence[eid]
+    for ev in deck.used_evidence():
         try:
-            client = pool.get(ev.server)
-            page = client.page(ev.doc_id, ev.page_no, user=user)
-            if not page.image:
-                failed += 1
-                continue
-            out[eid] = to_png(client.image(page.image, user=user))
-        except (SatsatError, ValueError, KeyError):
+            p = pool.get(ev.server).page(ev.doc_id, ev.page_no, user=user)
+        except (SatsatError, KeyError):
             failed += 1
-    log.info("내보내기 그림 %d 실패 %d", len(out), failed)
-    return out
+            continue
+        pages[ev.id] = PageInfo(p.text, p.figure)
+        if p.image:
+            images[ev.id] = p.image
+    figures: dict[str, bytes] = {}
+    for eids in pick_figures(deck, pages).values():
+        for eid in eids:
+            if eid not in images:
+                continue
+            try:
+                ev = deck.evidence[eid]
+                figures[eid] = to_png(pool.get(ev.server).image(images[eid], user=user))
+            except (SatsatError, ValueError, KeyError):
+                failed += 1
+    log.info("내보내기 재료 쪽 %d 그림 %d 실패 %d", len(pages), len(figures), failed)
+    return pages, figures

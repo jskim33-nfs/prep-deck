@@ -452,9 +452,12 @@ async function download(fmt, btn) {
       const body = await res.json().catch(() => ({}));
       throw new Error(typeof body.detail === "string" ? body.detail : "내려받지 못했습니다.");
     }
-    const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
+    const disp = res.headers.get("Content-Disposition") || "";
+    const utf = disp.match(/filename\*=UTF-8''([^;]+)/); // 한글 파일 이름 (내용 요약)
+    const plain = disp.match(/filename="([^"]+)"/);
+    const name = utf ? decodeURIComponent(utf[1]) : plain ? plain[1] : `PREP.${fmt}`;
     const url = URL.createObjectURL(await res.blob());
-    const a = el("a", { href: url, download: name ? name[1] : `PREP.${fmt}` });
+    const a = el("a", { href: url, download: name });
     document.body.append(a);
     a.click();
     a.remove();
@@ -466,7 +469,7 @@ async function download(fmt, btn) {
     btn.textContent = label;
   }
 }
-for (const fmt of ["hwp", "pdf"]) {
+for (const fmt of ["hwpx", "pdf"]) {
   const btn = document.getElementById(`dl-${fmt}`);
   btn.addEventListener("click", () => download(fmt, btn));
 }

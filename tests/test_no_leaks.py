@@ -128,7 +128,7 @@ def test_logs_and_console_never_show_content(
         if answers:
             c.post(f"/api/decks/{did}/answers", json={"answers": answers}, headers=H)
             ctx.runner.run_one(did, "kim")
-        assert c.get(f"/api/decks/{did}/export/hwp").status_code == 200
+        assert c.get(f"/api/decks/{did}/export/hwpx").status_code == 200
     # 실패 경로: 샅샅 연결 중 내용이 든 예외
     bad = _ctx(tmp_path / "b", Boom())
     cb = client(bad, "kim")

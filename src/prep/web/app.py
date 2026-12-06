@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import sqlcipher3
 from fastapi import FastAPI, HTTPException, Request
@@ -47,8 +48,9 @@ from prep.client.satsat import SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.export.doc import build_export
-from prep.export.figures import fetch_figures
+from prep.export.figures import fetch_material
 from prep.export.hwp import Exporter, ExportUnavailable
+from prep.export.material import export_name
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
@@ -64,7 +66,7 @@ COOKIE = "prep_session"
 CSRF_HEADER = "x-prep"
 PUBLIC_PATHS = {"/login", "/api/login"}
 RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30, "deck_export": 10}
-EXPORT_TYPES = {"hwp": "application/x-hwp", "pdf": "application/pdf"}
+EXPORT_TYPES = {"hwpx": "application/hwp+zip", "pdf": "application/pdf"}
 NO_EXPORT = "이 서버에서 한글(HWP)·PDF를 만들 수 없습니다. 화면의 인쇄로 PDF를 저장하세요."
 MAX_OVERVIEW = 1000
 SSE_WAIT = 15.0
@@ -552,19 +554,22 @@ def create_app(ctx: PrepContext) -> FastAPI:
             raise HTTPException(409, "자료를 다 만든 뒤에 내려받을 수 있습니다.")
         if ctx.exporter is None:
             raise HTTPException(503, NO_EXPORT)
-        figures = fetch_figures(job.deck, ctx.runner.pool, user)  # 근거 쪽 그림 (P-32)
-        doc = build_export(job.deck, ctx.templates.get(job.deck.template),
-                           created_at=meta["created_at"], figures=figures)  # fmt: skip
+        # 근거 쪽 글(원문 발췌)·그림 (P-32·P-33)
+        pages, figures = fetch_material(job.deck, ctx.runner.pool, user)
+        t = ctx.templates.get(job.deck.template)
+        doc = build_export(job.deck, t, created_at=meta["created_at"],
+                           pages=pages, figures=figures)  # fmt: skip
         try:
             hwp, pdf = ctx.exporter.render(doc)
         except (ExportUnavailable, WorkdirError) as e:
             log.warning("내보내기 실패 (%s)", type(e).__name__)
             raise HTTPException(503, NO_EXPORT) from e
         audit(request, "export", f"{deck_id}:{fmt}")
-        body = hwp if fmt == "hwp" else pdf
-        stamp = (meta["created_at"] or "")[:10].replace("-", "")
-        name = f"PREP-{stamp}-{deck_id[:6]}.{fmt}"
-        disp = {"Content-Disposition": f'attachment; filename="{name}"'}
+        body = hwp if fmt == "hwpx" else pdf
+        # 파일 이름은 내용으로 짧게 (틀 file_name, 공개 칸만 — P-33). 한글 이름은 RFC 5987
+        name = f"{export_name(job.deck, t, meta['created_at'] or '')}.{fmt}"
+        disp = {"Content-Disposition": f'attachment; filename="PREP.{fmt}"; '
+                f"filename*=UTF-8''{quote(name)}"}  # fmt: skip
         return Response(body, media_type=EXPORT_TYPES[fmt], headers=disp)
 
     @app.delete("/api/decks/{deck_id}")

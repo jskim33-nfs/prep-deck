@@ -1,4 +1,4 @@
-"""한글 자동화로 HWP·PDF 만들기 (ARCHITECTURE 3절 — 샅샅 D-12의 한글 자동화 경험 재사용).
+"""한글 자동화로 HWPX·PDF 만들기 (ARCHITECTURE 3절 — 샅샅 D-12의 한글 자동화 경험 재사용).
 
 - 출처 주는 한글의 진짜 미주(InsertEndnote) → HWP·PDF 모두 문서 끝에 번호대로 모인다. 쪽 아래
   각주는 본문을 가려 뒤로 뺐다(사용자 2026-12-06, P-32 보강).
@@ -35,11 +35,15 @@ STYLE = {
     "plain": (1050, False),
     "small": (900, False),  # 끝의 출처 목록 — 본문보다 작게 (P-32)
     "figure": (900, False),  # 그림 설명 줄
+    "excerpt": (950, False),  # 근거 원문 발췌 — 핵심 문구(굵게) 아래 보통 글씨 (P-33)
 }
 FOOTNOTE_HEIGHT = 800  # 미주 8pt (P-32: 출처가 본문을 가리지 않게)
-FIGURE_WIDTH_MM = 110.0
+FIGURE_WIDTH_MM = 110.0  # 한 장일 때
 FIGURE_MAX_HEIGHT_MM = 120.0
-INDENT = {"sub": "  ", "plain": "  ", "note": "  "}
+# 두 장 나란히 (쪽 전체 이미지 두 장이 한 줄에, P-33) — 한글 기본 본문 폭(약 150mm) 안에
+PAIR_WIDTH_MM = 70.0
+PAIR_MAX_HEIGHT_MM = 99.0
+INDENT = {"sub": "  ", "plain": "  ", "note": "  ", "excerpt": "      "}
 
 
 class ExportUnavailable(RuntimeError):
@@ -59,15 +63,17 @@ class Ops(Protocol):
     def close(self) -> None: ...
 
 
-def figure_size(png: bytes) -> tuple[float, float]:
-    """그림 크기(mm): 폭 FIGURE_WIDTH_MM, 높이가 넘치면 높이에 맞춰 줄인다."""
+def figure_size(
+    png: bytes, width_mm: float = FIGURE_WIDTH_MM, max_height_mm: float = FIGURE_MAX_HEIGHT_MM
+) -> tuple[float, float]:
+    """그림 크기(mm): 폭 width_mm, 높이가 넘치면 높이에 맞춰 줄인다."""
     from PIL import Image
 
     with Image.open(io.BytesIO(png)) as im:
         w, h = im.size
-    width, height = FIGURE_WIDTH_MM, FIGURE_WIDTH_MM * h / max(w, 1)
-    if height > FIGURE_MAX_HEIGHT_MM:
-        width, height = width * FIGURE_MAX_HEIGHT_MM / height, FIGURE_MAX_HEIGHT_MM
+    width, height = width_mm, width_mm * h / max(w, 1)
+    if height > max_height_mm:
+        width, height = width * max_height_mm / height, max_height_mm
     return round(width, 1), round(height, 1)
 
 
@@ -77,22 +83,34 @@ def write(doc: ExportDoc, ops: Ops, workdir: Path | None = None) -> None:
         height, bold = STYLE[blk.kind]
         if blk.kind == "figure":
             ops.center(True)
-            if blk.image and workdir is not None:
-                path = workdir / f"fig{i}.png"
-                path.write_bytes(blk.image)
-                ops.picture(path, *figure_size(blk.image))
+            if blk.images and workdir is not None:
+                pair = len(blk.images) > 1
+                for k, png in enumerate(blk.images):
+                    path = workdir / f"fig{i}_{k}.png"
+                    path.write_bytes(png)
+                    if k:
+                        ops.text("  ")
+                    size = (figure_size(png, PAIR_WIDTH_MM, PAIR_MAX_HEIGHT_MM) if pair
+                            else figure_size(png))  # fmt: skip
+                    ops.picture(path, *size)
                 ops.para()
             ops.style(height, bold)
-            ops.text(blk.text)
-            ops.para()
+            for line in blk.text.split("\n"):  # 두 장이면 설명도 한 줄씩 (한 줄에 붙이면 잘림)
+                ops.text(line)
+                ops.para()
             ops.center(False)
             continue
         if blk.kind == "heading" and i:
             ops.style(600, False)
             ops.para()  # 장 앞 빈 줄 (작게)
         ops.center(blk.kind == "title")
+        indent = INDENT.get(blk.kind, "")
+        if blk.strong:  # 핵심 문구만 굵게, 나머지는 보통 (P-33)
+            ops.style(height, True)
+            ops.text(indent + blk.strong)
+            indent = ""
         ops.style(height, bold)
-        ops.text(INDENT.get(blk.kind, "") + blk.text)
+        ops.text(indent + blk.text)
         for n in blk.notes:
             ops.footnote(n)
         ops.para()
@@ -146,16 +164,21 @@ class HwpOps:
 
     def picture(self, path: Path, width_mm: float, height_mm: float) -> None:
         # 문서에 넣기(Embedded)·크기 지정(sizeoption 1, mm) — 파일은 작업 폴더째 지워진다
-        if not self.hwp.InsertPicture(str(path), True, 1, False, False, 0, width_mm, height_mm):
+        ctrl = self.hwp.InsertPicture(str(path), True, 1, False, False, 0, width_mm, height_mm)
+        if not ctrl:
             raise ExportUnavailable("그림 넣기 실패")
+        prop = ctrl.Properties  # 글자처럼 취급 → 두 장이 한 줄에 나란히
+        prop.SetItem("TreatAsChar", True)
+        ctrl.Properties = prop
         self.hwp.HAction.Run("Cancel")  # 그림 선택을 풀고 본문으로
 
     def para(self) -> None:
         self.hwp.HAction.Run("BreakPara")
 
     def save(self, hwp: Path, pdf: Path) -> None:
-        if not self.hwp.SaveAs(str(hwp), "HWP", ""):
-            raise ExportUnavailable("HWP 저장 실패")
+        # HWPX(개방형 한글 문서, P-33 — 사용자 요청)
+        if not self.hwp.SaveAs(str(hwp), "HWPX", ""):
+            raise ExportUnavailable("HWPX 저장 실패")
         ps = self.hwp.HParameterSet.HFileOpenSave
         self.hwp.HAction.GetDefault("FileSaveAsPdf", ps.HSet)
         ps.filename = str(pdf)
@@ -185,7 +208,7 @@ class Exporter:
         self._lock = threading.Lock()
 
     def render(self, doc: ExportDoc) -> tuple[bytes, bytes]:
-        """(HWP 바이트, PDF 바이트). 파일은 암호화 작업 폴더 안에서만 잠깐 있다."""
+        """(HWPX 바이트, PDF 바이트). 파일은 암호화 작업 폴더 안에서만 잠깐 있다."""
         if not self._lock.acquire(timeout=LOCK_WAIT):
             raise ExportUnavailable("다른 내보내기가 진행 중")
         t0 = time.monotonic()
@@ -194,10 +217,10 @@ class Exporter:
                 ops = self.ops_factory()
                 try:
                     write(doc, ops, wd)
-                    ops.save(wd / "deck.hwp", wd / "deck.pdf")
+                    ops.save(wd / "deck.hwpx", wd / "deck.pdf")
                 finally:
                     ops.close()
-                out = (wd / "deck.hwp").read_bytes(), (wd / "deck.pdf").read_bytes()
+                out = (wd / "deck.hwpx").read_bytes(), (wd / "deck.pdf").read_bytes()
         except OSError as e:
             raise ExportUnavailable("파일 처리 실패") from e
         finally:
@@ -211,4 +234,4 @@ def iter_lines(doc: ExportDoc) -> Iterator[str]:
     """시험·확인용: 문단과 각주를 글로."""
     for blk in doc.blocks:
         head = "[그림] " if blk.kind == "figure" else ""
-        yield head + blk.text + "".join(f" [주: {n}]" for n in blk.notes)
+        yield head + blk.strong + blk.text + "".join(f" [주: {n}]" for n in blk.notes)

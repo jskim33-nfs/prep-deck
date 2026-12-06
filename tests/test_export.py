@@ -31,7 +31,7 @@ def test_every_sentence_has_footnote_without_internal_urls() -> None:
     doc = build_export(deck, FIRE, created_at="2026-12-04T12:00:00+00:00")
     assert doc.blocks[0].kind == "title" and doc.blocks[0].text == OV
     assert "2026. 12. 04. 21:00" in doc.blocks[1].text  # 한국 시각
-    sentences = [b for b in doc.blocks if b.text.startswith(("□ ", "○ "))]
+    sentences = [b for b in doc.blocks if (b.strong or b.text).startswith(("□ ", "○ "))]
     assert sentences and all(b.notes for b in sentences)  # 모든 문장에 각주
     n_sent = len(deck.all_sentences) + len(deck.summary)
     assert len(sentences) == n_sent
@@ -199,16 +199,18 @@ def test_web_export_owner_only_audit_and_unavailable(tmp_path: Path) -> None:
     anon = client(c)
     kim = client(c, "kim")
     did = make_deck(c, kim)
-    assert anon.get(f"/api/decks/{did}/export/hwp").status_code == 401
-    assert client(c, "lee").get(f"/api/decks/{did}/export/hwp").status_code == 404
+    assert anon.get(f"/api/decks/{did}/export/hwpx").status_code == 401
+    assert client(c, "lee").get(f"/api/decks/{did}/export/hwpx").status_code == 404
     assert kim.get(f"/api/decks/{did}/export/docx").status_code == 404
-    r = kim.get(f"/api/decks/{did}/export/hwp")
+    r = kim.get(f"/api/decks/{did}/export/hwpx")
     assert r.status_code == 200 and r.content.startswith(b"HWP")
-    assert r.headers["content-disposition"].startswith('attachment; filename="PREP-')
+    # 파일 이름은 내용 요약(한글, RFC 5987) — 'PREP-날짜-ID'가 아님 (P-33)
+    disp = r.headers["content-disposition"]
+    assert "filename*=UTF-8''" in disp and disp.endswith(".hwpx") and "PREP-" not in disp
     assert r.headers["cache-control"] == "no-store"
     assert kim.get(f"/api/decks/{did}/export/pdf").content == b"%PDF"
     rows = c.conn.execute("SELECT target FROM audit_log WHERE action='export'").fetchall()
-    assert rows == [(f"{did}:hwp",), (f"{did}:pdf",)]
+    assert rows == [(f"{did}:hwpx",), (f"{did}:pdf",)]
     assert list((tmp_path / "work").iterdir()) == []  # 작업 파일 없음
 
     c.exporter = None  # 한글 없는 서버
@@ -222,8 +224,9 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
 
     from PIL import Image
 
-    from prep.export.doc import Block, _shorten_repeats, figure_candidates
+    from prep.export.doc import Block, _shorten_repeats
     from prep.export.hwp import figure_size, write
+    from prep.export.material import PageInfo, pick_figures
 
     blocks = [Block("item", "가", ["문서A 1쪽"]), Block("item", "나", ["문서B 2쪽", "문서A 1쪽"]),
               Block("item", "다", ["문서B 2쪽"])]  # fmt: skip
@@ -232,21 +235,22 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
         "문서A 1쪽", "문서B 2쪽", "앞 주 1)과 같음", "앞 주 2)과 같음"]  # fmt: skip
 
     deck = _fire_deck()
-    assert figure_candidates(deck) == []  # 그림 쪽이 없으면 없음
-    eid = deck.all_sentences[0].evidence_ids[0]
+    x = deck.all_sentences[0]
+    eid = x.evidence_ids[0]
+    pages = {eid: PageInfo("", f"현장 사진: {x.text}")}
+    assert pick_figures(deck, pages) == {}  # 샅샅이 그림을 본 쪽이 아니면 없음
     deck.evidence[eid].has_figure = True
-    cands = figure_candidates(deck)
-    assert cands and cands[0][1] == eid and len({s for s, _ in cands}) == len(cands)
+    assert pick_figures(deck, pages) == {x.section: [eid]}
+    # 그림 설명이 문장과 관련 없으면 넣지 않는다 (검수, P-33)
+    assert pick_figures(deck, {eid: PageInfo("", "도로 바닥 신호등 제품 인증 안내")}) == {}
 
     buf = io.BytesIO()
     Image.new("RGB", (800, 1200), "white").save(buf, format="PNG")
     png = buf.getvalue()
-    doc = build_export(deck, FIRE, figures={eid: png})
+    doc = build_export(deck, FIRE, pages=pages, figures={eid: png})
     figs = [b for b in doc.blocks if b.kind == "figure"]
-    assert len(figs) == 1 and figs[0].text.startswith("그림 1. ") and figs[0].image == png
-    assert build_export(deck, FIRE, figures={}).blocks == [
-        b for b in build_export(deck, FIRE).blocks
-    ]  # 그림을 못 받으면 그림 없이
+    assert len(figs) == 1 and figs[0].text.startswith("그림 1. ") and figs[0].images == [png]
+    assert [b for b in build_export(deck, FIRE, pages=pages).blocks if b.kind == "figure"] == []
     assert figure_size(png) == (80.0, 120.0)  # 세로로 긴 쪽은 높이 120mm에 맞춤
 
     ops = FakeOps()
@@ -254,9 +258,70 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
 
     with tempfile.TemporaryDirectory() as d:
         write(doc, ops, Path(d))
+        # 두 장이면 나란히(폭 70mm·높이 99mm 상한)
+        write(ExportDocLike([Block("figure", "그림 1(왼쪽)\n그림 2(오른쪽)", images=[png, png])]),
+              ops, Path(d))  # fmt: skip
+    assert ("text", "그림 1(왼쪽)") in ops.calls and ("text", "그림 2(오른쪽)") in ops.calls
     pics = [c for c in ops.calls if c[0] == "pic"]
-    assert pics == [("pic", pics[0][1], 80.0, 120.0)]
-    assert ("style", 800, False) not in ops.calls  # 각주 글씨는 HwpOps가 따로(8pt)
+    assert pics[0][2:] == (80.0, 120.0) and [p[2:] for p in pics[1:]] == [(66.0, 99.0)] * 2
+    assert ("style", 800, False) not in ops.calls  # 주 글씨는 HwpOps가 따로(8pt)
+
+
+class ExportDocLike:
+    def __init__(self, blocks: list) -> None:
+        self.blocks = blocks
+
+
+def test_core_sentence_bold_with_source_excerpt() -> None:
+    from prep.export.hwp import write
+    from prep.export.material import PageInfo, excerpt
+
+    page = "\n".join([
+        "SOP제목 합성 김치냉장고 화재 감정 SOP",
+        "국립과학수사연구원 National Forensic Service",
+        "반복적인",
+        "릴레이의 동작에 따라 스파크가 생긴다. 따라서 김치냉장고 화재시 전원코드 외에 기판의",
+        "컴프레서용 릴레이를 검사해야 한다. 부품은 화재로 기판에서 분리되어 유실될 수 있어 수거에",
+        "주의가 요구", "된다.", "사진 2. 릴레이 흔적"])  # fmt: skip
+    got = excerpt("기판의 컴프레서용 릴레이 검사가 필요하고 부품이 화재로 유실될 수 있다.", page)
+    # 맞는 대목과 같은 이야기인 앞뒤 문장, 줄바꿈은 이어 붙이고(낱말 중간 '요구된다'), 머리글은 뺀다
+    assert got.startswith("따라서 김치냉장고 화재시") and got.endswith("주의가 요구된다.")
+    assert "스파크" not in got  # 겹치는 낱말이 적은 앞 문장은 붙이지 않음
+    assert "SOP제목" not in got and "국립과학수사연구원" not in got and "사진 2" not in got
+    assert excerpt("전혀 다른 태풍 이재민 이야기", page) == ""  # 겹치지 않으면 넣지 않음
+
+    deck = _fire_deck()
+    x = next(x for x in deck.all_sentences if x.section != "qa")
+    w = x.text.split()
+    before = f"{w[0]} {w[1]} {w[2]} 부분을 먼저 살펴본다."  # 같은 이야기(낱말 겹침)인 앞뒤 문장
+    after = f"{w[1]} {w[2]} 흔적은 사진으로 남겨 둔다."
+    pages = {e: PageInfo(f"{before} {x.text} {after}") for e in x.evidence_ids}
+    doc = build_export(deck, FIRE, pages=pages)
+    i = next(i for i, b in enumerate(doc.blocks) if b.strong == f"○ {x.text}")
+    assert doc.blocks[i].notes and doc.blocks[i + 1].kind == "excerpt"
+    assert doc.blocks[i + 1].text == f"원문: {before} {x.text} {after}"
+    ops = FakeOps()
+    write(doc, ops)
+    j = ops.calls.index(("text", "  " + f"○ {x.text}"))
+    assert ops.calls[j - 1] == ("style", 1100, True)  # 핵심 문구만 굵게
+
+
+def test_export_name_from_public_slots() -> None:
+    from prep.export.material import export_name
+
+    deck = _fire_deck()
+    deck.slots = {
+        "place": "아파트 주방",
+        "product": "김치냉장고",
+        "region": "",
+        "ignition": "릴레이",
+    }
+    assert export_name(deck, FIRE, "2026-12-06T16:00:00+00:00") == (
+        "아파트 주방 김치냉장고 화재 감식자료_261207")  # fmt: skip
+    deck.slots = {}
+    assert export_name(deck, FIRE, "") == deck.title  # 칸이 비면 덱 제목
+    deck.slots = {"place": 'a/b:"c"'}
+    assert "/" not in export_name(deck, FIRE) and '"' not in export_name(deck, FIRE)
 
 
 def test_to_png_and_fetch_figures_skip_failures() -> None:
