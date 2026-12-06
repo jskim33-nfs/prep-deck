@@ -89,6 +89,12 @@ class DeckRunner:
     # ── 일 ──
 
     def submit(self, deck_id: str, owner: str) -> None:
+        # 다시 만들기(질문 답 등)는 진행 기록을 새로 — 지난번 'done'이 남아 있으면 화면이 곧바로
+        # 끝난 줄 알고 다시 불러오기를 되풀이하다 속도 제한에 걸려 멈췄다 (2026-12-07 시연 녹화)
+        with self._cond:
+            old = self._progress.get(deck_id)
+            if old is not None and old.finished:
+                self._progress[deck_id] = Progress()
         self._emit(deck_id, {"stage": "queued", "section": "", "i": 0, "n": 0,
                              "waiting": self._q.qsize()})  # fmt: skip
         self._q.put((deck_id, owner))

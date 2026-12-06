@@ -126,6 +126,11 @@ def test_progress_events_stream_until_done(ctx: PrepContext) -> None:
     research = [e for e in events if e["stage"] == "research" and e["section"]]
     assert research and research[0]["section"] == "확인할 발화 가설과 볼 것"  # 틀 제목만
     assert all(set(e) <= {"stage", "section", "i", "n", "waiting"} for e in events)
+    # 다시 만들기(질문 답)는 진행 기록을 새로 시작 — 지난번 done이 남아 화면이 곧바로 끝난 줄
+    # 알고 되풀이해 불러오다 멈춘 적이 있다
+    ctx.runner.submit(did, "kim")
+    events, finished = ctx.runner.events_since(did, 0, 0.01)
+    assert [e["stage"] for e in events] == ["queued"] and not finished
 
 
 def test_other_user_gets_404(ctx: PrepContext) -> None:
