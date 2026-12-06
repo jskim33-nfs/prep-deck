@@ -59,11 +59,17 @@ MAX_CHOICES = 6
 
 @dataclass(frozen=True)
 class Choice:
-    """선택형 칸의 선택지. value가 칸 값(질의에 쓰임), terms가 개요에 있으면 묻지 않고 채움."""
+    """선택형 칸의 선택지. value가 칸 값(질의에 쓰임, ''이면 칸을 비운 채 일반 질의 — 예: '다른
+    제조사'), key가 답으로 오는 값(기본 value), terms가 개요에 있으면 묻지 않고 채움."""
 
     label: str
     value: str
     terms: tuple[str, ...] = ()
+    key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            object.__setattr__(self, "key", self.value)
 
 
 @dataclass(frozen=True)
@@ -88,11 +94,15 @@ class Slot:
     def choice_for(self, text: str) -> Choice | None:
         """값·이름이 선택지와 같거나 개요 낱말(terms·value)이 든 선택지가 하나뿐이면 그것."""
         flat = re.sub(r"\s+", "", text)
-        same = [c for c in self.choices if flat in (re.sub(r"\s+", "", c.value),
-                                                     re.sub(r"\s+", "", c.label))]  # fmt: skip
+        same = [
+            c
+            for c in self.choices
+            if c.value and flat in (re.sub(r"\s+", "", c.value), re.sub(r"\s+", "", c.label))
+        ]
         if same:
             return same[0]
-        hits = [c for c in self.choices if any(w in flat for w in (c.value, *c.terms))]
+        hits = [c for c in self.choices
+                if any(w and w in flat for w in (c.value, *c.terms))]  # fmt: skip
         return hits[0] if len(hits) == 1 else None
 
 
@@ -214,8 +224,9 @@ def _choice(c: object) -> Choice:
     if not isinstance(c, dict):
         raise TypeError("선택지는 글 또는 {label, value, terms}")
     label = str(c.get("label") or c.get("value") or "")
-    value = str(c.get("value") or label)
-    return Choice(label, value, tuple(str(w) for w in c.get("terms") or []))
+    value = str(c["value"] if c.get("value") is not None else label)
+    terms = tuple(str(w) for w in c.get("terms") or [])
+    return Choice(label, value, terms, str(c.get("key") or ""))
 
 
 def _build(raw: dict, fname: str) -> Template:
@@ -309,10 +320,12 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
         if sl.ask_when_terms and not sl.ask_when:
             raise bad(f"칸 '{sl.key}'의 ask_when_terms는 ask_when과 함께 씁니다.")
         if sl.choices:
-            values = [c.value for c in sl.choices]
-            if not 2 <= len(values) <= MAX_CHOICES or len(set(values)) != len(values):
+            ckeys = [c.key for c in sl.choices]
+            if not 2 <= len(ckeys) <= MAX_CHOICES or len(set(ckeys)) != len(ckeys):
                 raise bad(f"칸 '{sl.key}'의 선택지는 겹치지 않게 2~{MAX_CHOICES}개입니다.")
-            if any(UNKNOWN_CHOICE in (c.value, c.label) or not c.value.strip() for c in sl.choices):
+            if not any(c.value.strip() for c in sl.choices):
+                raise bad(f"칸 '{sl.key}' 선택지 중 하나는 칸 값(value)이 있어야 합니다.")
+            if any(UNKNOWN_CHOICE in (c.key, c.label) or not c.key.strip() for c in sl.choices):
                 raise bad(
                     f"칸 '{sl.key}' 선택지에 빈 값·'{UNKNOWN_CHOICE}'는 두지 않습니다(코드가 붙임)."
                 )

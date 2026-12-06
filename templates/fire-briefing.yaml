@@ -28,7 +28,7 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     ask_when: product
     ask_when_terms: &vehicle [차량, 자동차, 승용차, SUV, 승합차, 버스, 트럭, 화물차, 택시, 오토바이, 이륜차, 스쿠터, 전기차, 하이브리드차, 캠핑카]
     choices:
-      - {label: "승용차(SUV 등)", value: 승용차, terms: [승용차, 승용, SUV, 세단]}
+      - {label: "승용차(세단·SUV 등)", value: 승용차, terms: [승용차, 승용, SUV, 세단]}
       - {label: "상용차(버스·트럭 등)", value: 상용차, terms: [버스, 트럭, 화물차, 승합차, 택시, 캠핑카]}
       - {label: "2륜차(오토바이 등)", value: 2륜차, terms: [오토바이, 이륜차, 스쿠터, 바이크]}
   - key: fuel
@@ -38,9 +38,9 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     ask_when: product
     ask_when_terms: *vehicle
     choices:
-      - {label: 전기차, value: 전기차, terms: [전기차, 전기자동차, 전기 자동차]}
       - {label: "내연기관(휘발유)", value: 휘발유, terms: [휘발유, 가솔린]}
       - {label: "내연기관(디젤)", value: 디젤, terms: [디젤, 경유]}
+      - {label: 전기차, value: 전기차, terms: [전기차, 전기자동차, 전기 자동차]}
       - {label: 하이브리드, value: 하이브리드, terms: [하이브리드]}
   - key: model
     label: 제조사·모델명
@@ -49,6 +49,17 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     ask_when: product              #  타서 확인이 어려운 제품은 묻지 않음 — 리콜 자료 API 연동 뒤 다시 정함)
     ask_when_terms: *vehicle
     hint: "개요에 적힌 제조사·모델명·연식만. 없으면 비움"
+  # 김치냉장고 한정: 딤채(위니아딤채) 제품의 컴프레서 릴레이 화재가 많다 → 딤채면 릴레이 SOP·사례를 찾는다.
+  # '다른 제조사'·'모름'은 칸을 비워 일반 질의 그대로
+  - key: maker
+    label: 김치냉장고 제조사
+    public: true
+    ask_if_missing: true
+    ask_when: product
+    ask_when_terms: [김치냉장고]
+    choices:
+      - {label: "딤채(위니아딤채)", value: 딤채, terms: [딤채, 위니아]}
+      - {label: 다른 제조사, key: other, value: ""}
   - key: ignition
     label: 발화 추정 부위
     hint: "개요에 적힌 소훼가 심한 곳·발화 추정 기기 (예: 엔진룸, 멀티탭 주변)"
@@ -58,7 +69,7 @@ sections:
     title: 확인할 발화 가설과 볼 것
     satsat: [fire]
     queries:
-      - "{fuel} {product} 화재 감정 SOP 확인할 점"
+      - "{maker} {fuel} {product} 화재 감정 SOP 확인할 점"
       - "{place} {ignition} 발화 시 전기적 특이점"
       - "{product} {ignition} 발화 가설 감식 방법"
     note: "가설마다 현장에서 볼 것을 SOP 근거로. 원인을 판정하지 않는다"
@@ -67,7 +78,7 @@ sections:
     target_split: false   # 여러 사례를 모으는 섹션 → 대상 갈림을 묻지 않음
     satsat: [fire]
     queries:
-      - "{vehicle_type} {product} 화재 감정 사례"
+      - "{maker} {vehicle_type} {product} 화재 감정 사례"
       - "{place} {ignition} 화재 사례"
   - key: recall
     title: 제품 리콜

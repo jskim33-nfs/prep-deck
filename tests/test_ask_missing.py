@@ -26,9 +26,9 @@ def test_fire_template_vehicle_slots_and_list_sections() -> None:
         assert sl.ask_if_missing and sl.ask_when == "product" and "승용차" in sl.ask_when_terms
         assert sl.public and not sl.required and not sl.ask_if_found
     assert [c.value for c in FIRE.slot("fuel").choices] == [
-        "전기차",
-        "휘발유",
+        "휘발유",  # 내연기관을 전기차보다 먼저 (사용자 2026-12-06)
         "디젤",
+        "전기차",
         "하이브리드",
     ]
     assert [c.value for c in FIRE.slot("vehicle_type").choices] == ["승용차", "상용차", "2륜차"]
@@ -103,8 +103,7 @@ def test_choice_rules(tmp_path, line: str) -> None:
 def _fire_deck(slots: dict[str, str]) -> Deck:
     secs = [DeckSection(s.key, s.title, s.kind) for s in FIRE.sections]
     ev = {"E1": Evidence("E1", "fire", "a" * 64, 1, "합성 문서", "")}
-    base = {"place": "", "region": "", "product": "", "vehicle_type": "", "fuel": "", "model": "",
-            "ignition": ""}  # fmt: skip
+    base = {s.key: "" for s in FIRE.slots}
     return Deck(FIRE.name, FIRE.title, "ov", base | slots, secs, evidence=ev)
 
 
@@ -119,9 +118,9 @@ def test_vehicle_questions_only_for_vehicles() -> None:
     assert set(qs) == {"fuel", "model"}  # 차종은 개요에서 채워져 묻지 않음
     fuel = qs["fuel"]
     assert not fuel.free_text and [o.key for o in fuel.options] == [
-        "전기차",
-        "휘발유",
+        "휘발유",  # 내연기관을 전기차보다 먼저 (사용자 2026-12-06)
         "디젤",
+        "전기차",
         "하이브리드",
     ]
     assert fuel.default == "" and "hypotheses" in fuel.affects  # 기본 = 모름(그 정보 없이)
@@ -152,3 +151,34 @@ def test_eval_answers_per_slot_and_choice() -> None:
     assert got == {qs["fuel"].id: "전기차", qs["vehicle_type"].id: DEFAULT} and miss == 0
     got, miss = answers_for(deck, {"정보부족": {"fuel": "내연기관(디젤)"}})
     assert got == {qs["fuel"].id: "디젤"}  # 선택지 이름으로도 맞춘다
+
+
+def test_kimchi_fridge_maker_question() -> None:
+    from prep.agent.plan import render_template_queries
+
+    # 김치냉장고 한정: 딤채인지 묻는다. 차량 질문은 없음
+    deck = _fire_deck({"place": "아파트 주방", "product": "김치냉장고"})
+    run_checkpoint(FIRE, deck, None, None)
+    (q,) = deck.questions
+    assert q.slot == "maker" and [o.label for o in q.options] == ["딤채(위니아딤채)", "다른 제조사"]
+    # 제조사가 비어도(모름·다른 제조사) 일반 질의는 그대로 — 덧붙임 칸은 빈 칸 셈에서 뺀다
+    general = render_template_queries(FIRE, deck.slots, "hypotheses")
+    assert general[0] == "김치냉장고 화재 감정 SOP 확인할 점"
+    # '다른 제조사' → 칸은 비운 채(일반 답변), 다시 조사하지 않음
+    stage, _ = apply_answers(FIRE, deck, None, {q.id: "other"}, None)
+    assert stage is None and deck.slots["maker"] == "" and q.answer == "other"
+    assert q.status == "answered"
+    # '딤채' → 가설·사례 질의에 붙어 그 섹션만 다시 조사(릴레이 SOP·사례)
+    stage, _ = apply_answers(FIRE, deck, None, {q.id: "딤채"}, None)
+    assert stage == "research" and deck.slots["maker"] == "딤채"
+    assert render_template_queries(FIRE, deck.slots, "hypotheses")[0].startswith("딤채 김치냉장고")
+    assert render_template_queries(FIRE, deck.slots, "cases")[0].startswith("딤채 김치냉장고")
+
+
+def test_maker_from_overview_and_not_for_others() -> None:
+    r = extract_slots(FIRE, "아파트 주방 딤채 김치냉장고 주변 화재", None)
+    assert r.slots["maker"] == "딤채"
+    assert extract_slots(FIRE, "아파트 주방 김치냉장고 주변 화재", None).slots["maker"] == ""
+    deck = _fire_deck({"place": "아파트 주방", "product": "전기냉장고"})
+    run_checkpoint(FIRE, deck, None, None)
+    assert deck.questions == []  # 김치냉장고가 아니면 묻지 않는다

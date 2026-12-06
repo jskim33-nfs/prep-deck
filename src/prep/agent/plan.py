@@ -83,10 +83,17 @@ def _dedupe_words(text: str) -> str:
     return " ".join(out)
 
 
+def _core(t: Template, q: str) -> list[str]:
+    """질의의 자리 중 꼭 있어야 하는 칸 — 비면 묻는 덧붙임 칸(ask_if_missing: 제조사·연료 등)은
+    비어도 질의가 성립하므로 빈 칸 셈에서 뺀다."""
+    optional = {s.key for s in t.slots if s.ask_if_missing}
+    return [n for n in _placeholders(q) if n not in optional]
+
+
 def _empty_slots(t: Template, slots: dict[str, str], section_key: str) -> list[str]:
     names: list[str] = []
     for q in t.section(section_key).queries:
-        names += [n for n in _placeholders(q) if not slots.get(n) and n not in names]
+        names += [n for n in _core(t, q) if not slots.get(n) and n not in names]
     return names
 
 
@@ -94,7 +101,7 @@ def render_template_queries(t: Template, slots: dict[str, str], section_key: str
     """틀 질문 채우기. 자리의 절반 넘게 비었거나 결과가 너무 짧으면 뺀다."""
     out: list[str] = []
     for q in t.section(section_key).queries:
-        names = _placeholders(q)
+        names = _core(t, q)
         empty = [n for n in names if not slots.get(n)]
         if names and len(empty) * 2 > len(names):
             continue

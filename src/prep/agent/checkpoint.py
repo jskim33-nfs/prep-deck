@@ -292,7 +292,7 @@ def _slot_questions(t: Template, deck: Deck, plan: Plan | None) -> list[Question
             continue  # 답해도 덱이 달라지지 않음 → 묻지 않는다
         slot = t.slot(key)
         if slot.choices:  # 선택형: 선택지 key = 칸 값. '모름'은 화면이 기본값 답으로 붙인다
-            options = [Option(c.value, c.label) for c in slot.choices]
+            options = [Option(c.key, c.label) for c in slot.choices]
             prompt = f"{slot.label}을(를) 골라 주세요."
         else:
             options = [Option("", "모름 — 그 정보 없이 정리")]
@@ -425,11 +425,15 @@ def apply_answers(
         if q.kind == "부족":
             slot = t.slot(q.slot)
             value = " ".join(raw.split())[:MAX_ANSWER_CHARS]
-            if slot.choices and value and value not in {o.key for o in q.options}:
-                continue  # 선택형은 선택지 값만
-            if slot.public:
-                value = scrub_public(value, region=q.slot == "region")
-            q.answer, q.status = value, status if value or status == "defaulted" else "answered"
+            answer = value
+            if slot.choices and value:  # 선택형: 답은 선택지 key, 칸에는 그 선택지 값('' 가능)
+                pick = next((c for c in slot.choices if c.key == value), None)
+                if pick is None:
+                    continue
+                value = pick.value
+            elif slot.public:
+                value = answer = scrub_public(value, region=q.slot == "region")
+            q.answer, q.status = answer, status if answer or status == "defaulted" else "answered"
             if value and value != deck.slots.get(q.slot):
                 deck.slots[q.slot] = value
                 deck.missing_required = [k for k in deck.missing_required if k != q.slot]

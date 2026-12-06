@@ -43,7 +43,7 @@ def _deck(t, section: str, texts: list[str], titles: list[str] | None = None) ->
     slots = (
         {"disaster_kind": "태풍", "region": "누리도 바다솔시"}
         if t is DIS
-        else dict(SLOTS, model="합성모델")
+        else dict(SLOTS, model="합성모델", maker="딤채")
     )
     return Deck(t.name, t.title, "ov", slots, [sec], evidence=ev)
 
@@ -152,9 +152,10 @@ def test_model_failure_means_no_split_questions() -> None:
 
 def test_slot_questions_priority_and_affects() -> None:
     deck = build_deck(FIRE, OV, model=RuleModel({}), pool=pool(FakeSatsat()), user="kim")
-    # 모델 칸은 비었지만 리콜 자료가 없다 → 묻지 않음(ask_if_found, tests/test_ask_missing.py)
-    assert not next(s for s in deck.sections if s.key == "recall").claims
-    assert deck.questions == []
+    # 김치냉장고 → 제조사(딤채인가)만 묻는다. 차량이 아니라 차종·연료·모델은 묻지 않음 (P-27)
+    (q,) = deck.questions
+    assert q.slot == "maker" and q.priority == 1 and set(q.affects) == {"hypotheses", "cases"}
+    assert [o.key for o in q.options] == ["딤채", "other"]
 
     class NoProduct(RuleModel):
         def generate_json(self, system: str, user: str, schema: dict) -> dict:
@@ -166,7 +167,7 @@ def test_slot_questions_priority_and_affects() -> None:
     qs = {q.slot: q for q in deck.questions}
     assert qs["place"].priority == 0 and qs["product"].priority == 2
     assert "recall" in qs["product"].affects
-    assert "model" not in qs  # 제품이 없으면 모델은 묻지 않는다(ask_when)
+    assert "model" not in qs and "maker" not in qs  # 제품이 없으면 묻지 않는다(ask_when)
     assert all(q.status == "open" for q in deck.questions)
 
 
