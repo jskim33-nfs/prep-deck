@@ -76,8 +76,11 @@ def test_old_documents_dropped_only_in_recent_sections() -> None:
     assert texts == [t for t, _ in SENTENCES[1:]]
     mixed = next(c for c in sec.claims if c.text.startswith("주민 대피"))
     assert [reg.items[e].doc_id for e in mixed.evidence_ids] == [NEW]  # 지난 근거는 떼어 냄
-    assert OLD not in {e.doc_id for e in reg.items.values()}  # 출처 목록에도 안 들어감
     assert sec.stale == 1 and sec.recent_days == 14 and sec.status == "ok"
+    # 뺀 문장은 버리지 않고 섹션에 남긴다(화면 '기간 밖 자료', P-31) — 덱 문장·출처 목록은 아님
+    (st,) = sec.stale_claims
+    assert st.text == "지난 사건 누출량은 820kg이었다."
+    assert [reg.items[e].doc_id for e in st.evidence_ids] == [OLD]
     assert {e.doc_id: e.doc_date for e in reg.items.values()}[NEW] == "2026-12-05"
 
     # recent_days 없는 섹션(과거 대응 등)은 날짜를 따지지 않는다
@@ -150,3 +153,54 @@ def test_saved_plan_and_deck_keep_dates_and_read_old_ones() -> None:
         del s["stale"], s["recent_days"]
     legacy = deck_from_dict(raw)
     assert legacy.evidence["E1"].doc_date == "" and legacy.sections[0].stale == 0
+    assert back.sections[0].stale_claims[0].text == sec.stale_claims[0].text
+    for s in raw["sections"]:
+        s.pop("stale_claims", None)
+    assert deck_from_dict(raw).sections[0].stale_claims == []  # 이 기능 전에 저장한 덱
+
+
+@pytest.mark.parametrize(
+    ("overview", "lifted"),
+    [
+        ("강원도 집중호우 발생하였는데, 그간 발생했던 과거 사례와 대응했던 방식 정리해줘", True),
+        ("누리도 산불, 지난 몇 년 산불 대응 정리", True),
+        ("태풍 북상, 역대 태풍 피해 참고", True),
+        ("태풍이 누리도 바다솔시 쪽으로 북상 중, 내일 오전 중대본 1단계 회의", False),
+        ("지난밤부터 내린 폭우로 하천 범람 우려, 상황판단회의", False),  # 이번 일의 '지난'
+    ],
+)
+def test_overview_asking_past_cases_lifts_period(overview: str, lifted: bool) -> None:
+    from prep.agent.plan import make_plan, wants_past
+
+    t = load_templates(REPO_ROOT / "templates")["disaster-meeting"]
+    assert wants_past(overview) is lifted
+    slots = {"disaster_name": "", "disaster_kind": "호우", "region": "강원도", "stage": ""}
+    cur = make_plan(t, overview, slots, None).section("current")
+    assert cur.period_lifted is lifted and cur.recent_days == (0 if lifted else 14)
+    back = plan_from_dict(plan_to_dict(make_plan(t, overview, slots, None)))
+    assert back.section("current").period_lifted is lifted
+
+
+def test_lifted_section_keeps_old_reports() -> None:
+    sp = _plan(0)
+    sp.period_lifted = True
+    pool = _pool(DatedSatsat(SENTENCES, EVIDENCE))
+    sec = research_section(sp, pool, EvidenceRegistry(pool), user="kim", today=TODAY)
+    assert len(sec.claims) == len(SENTENCES) and sec.stale == 0 and sec.period_lifted
+
+
+def test_view_shows_stale_list_with_source_links() -> None:
+    from prep.agent.deck import Deck
+    from prep.web.app import deck_view
+
+    pool = _pool(DatedSatsat(SENTENCES[:1], EVIDENCE[:1]))
+    reg = EvidenceRegistry(pool)
+    sec = research_section(_plan(14), pool, reg, user="kim", today=TODAY)
+    deck = Deck("disaster-meeting", "t", "ov", {}, [sec], evidence=reg.items)
+    v = deck_view(deck, None, {})
+    (s,) = v["sections"]
+    assert s["sentences"] == [] and "기간 밖 자료" in s["empty_text"]
+    (st,) = s["stale"]
+    assert st["text"] == "지난 사건 누출량은 820kg이었다."
+    assert st["sources"][0]["date"] == "2025-11-05" and st["sources"][0]["url"]
+    assert v["evidence"] == []  # 출처 목록(덱 근거)에는 안 들어감

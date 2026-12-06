@@ -160,6 +160,10 @@ class DeckSection:
     retry_found: int = 0  # 그중 근거를 찾은 수
     stale: int = 0  # recent_days보다 오래된 문서만 근거라 뺀 후보 문장 수 (지난 사건 보고)
     recent_days: int = 0  # 이 섹션이 따진 기간 (틀 설정, 화면 안내용)
+    # recent_days보다 오래된 문서만 근거라 본문에서 뺀 샅샅 문장 — 버리지 않고 그 섹션 화면에
+    # 접어서 보여 준다(문장이 아니라 참고, 요약·내보내기에 안 들어감) (P-31)
+    stale_claims: list[Claim] = field(default_factory=list)
+    period_lifted: bool = False  # 개요가 과거 사례를 요구해 기간 제한을 풀었다 (P-31)
 
 
 @dataclass
@@ -209,8 +213,9 @@ class Deck:
 def no_data_reason(s: DeckSection) -> str:
     """빈 섹션의 이유. recent_days로 지난 사건 보고만 뺀 경우 그렇다고 알린다."""
     if s.stale and not s.sentences:
+        where = " — 덱 화면 그 섹션의 '기간 밖 자료'에서 볼 수 있음" if s.stale_claims else ""
         return (f"{NO_DATA_TEXT} — 최근 {s.recent_days}일 안 내부 보고 없음"
-                f"(지난 사건 보고 {s.stale}건은 뺌)")  # fmt: skip
+                f"(지난 사건 보고 {s.stale}건은 뺌{where})")  # fmt: skip
     return NO_DATA_TEXT
 
 
@@ -221,8 +226,9 @@ def deck_to_dict(d: Deck) -> dict:
 def deck_from_dict(raw: dict) -> Deck:
     sections = [
         DeckSection(
-            **{k: v for k, v in s.items() if k not in ("claims", "sentences")},
+            **{k: v for k, v in s.items() if k not in ("claims", "sentences", "stale_claims")},
             claims=[Claim(**c) for c in s["claims"]],
+            stale_claims=[Claim(**c) for c in s.get("stale_claims", [])],
             sentences=[Sentence(**x) for x in s["sentences"]],
         )
         for s in raw["sections"]

@@ -172,6 +172,21 @@ function decided(d, key) {
   return hs.length ? hs.map((h) => el("p", { class: "decided" }, el("b", { text: h.by }), ` ${h.text}`)) : null;
 }
 
+// 기간 밖 자료(P-31): 최근 N일보다 오래된 보고라 본문에서 뺀 샅샅 문장 — 접어서 참고로만
+function staleBlock(s) {
+  if (!s.stale || !s.stale.length) return null;
+  return el("details", { class: "stale no-print" },
+    el("summary", { text: `기간 밖 자료 ${s.stale.length}건 — 최근 ${s.recent_days}일보다 오래된 보고라 본문에서 뺐습니다` }),
+    el("ul", { class: "items" }, s.stale.map((c) =>
+      el("li", { class: "item" },
+        el("span", { class: "t", text: c.text }),
+        el("span", { class: "src" }, c.sources.map((x, i) => [
+          i ? " · " : "",
+          el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer", text: `${x.title || "(제목 없음)"} ${x.page}쪽` }),
+          x.date ? ` (${x.date})` : "",
+        ]))))));
+}
+
 function sectionBlock(no, title, body, extraClass = "", notes = null) {
   return el("section", { class: extraClass },
     el("h2", {}, el("span", { class: "no", text: ROMAN[no] || String(no + 1) + "." }), title), notes, body);
@@ -205,7 +220,10 @@ function renderDeck(d) {
     } else {
       body = el("p", { class: "none", text: s.status === "blocked" ? "필요한 정보가 개요에 없어 찾지 않았습니다." : s.empty_text });
     }
-    parts.push(sectionBlock(no++, s.title, body, "", [decided(d, s.key), sectionTools(s)]));
+    const lifted = s.period_lifted
+      ? el("p", { class: "period-note", text: "개요에서 과거 사례를 찾으셔서 기간 제한 없이 모았습니다. 지난 사건 보고가 섞여 있을 수 있으니 근거의 날짜를 확인하세요." })
+      : null;
+    parts.push(sectionBlock(no++, s.title, [lifted, body, staleBlock(s)], "", [decided(d, s.key), sectionTools(s)]));
   }
 
   if (d.check.length) {

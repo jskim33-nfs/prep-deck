@@ -295,3 +295,11 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .live .tier.R4 { color: #855c0e; }
 .live .tier.R3 { color: var(--live); }
 .live .none { margin: 8px 0 0; }
+
+/* 기간 밖 자료 (P-31) */
+.period-note { font-family: var(--ui); font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.stale { font-family: var(--ui); font-size: 14px; margin: 10px 0 0; border-top: 1px dashed var(--line); padding-top: 8px; }
+.stale > summary { cursor: pointer; color: var(--muted); }
+.stale > summary:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.stale .item { display: block; color: var(--muted); margin: 6px 0; }
+.stale .src { display: block; font-size: 12.5px; }

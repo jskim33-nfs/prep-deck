@@ -51,6 +51,19 @@ class SectionPlan:
     doc_question: str = ""  # 고른 문서에 물을 질문 틀 ({title})
     # 지난 사건 섹션(history): 문서를 고를 때 이보다 최근 문서(이번 사건 보고)는 뺀다
     older_days: int = 0
+    # 개요가 과거 사례를 요구해 틀의 recent_days를 풀었다 (P-31, 화면 안내용)
+    period_lifted: bool = False
+
+
+# 개요가 과거 사례·지난 대응을 묻는 말 (P-31). '지난밤 폭우'처럼 이번 일을 가리키는 '지난'은 뺀다
+_WANTS_PAST = re.compile(
+    r"사례|과거|그간|그동안|예전|역대|지난\s*(?:사건|재난|대응|번|해|몇\s*년|\d+\s*년)"
+)
+
+
+def wants_past(overview: str) -> bool:
+    """개요가 과거 사례를 요구하면 True → 최근 기간(recent_days) 제한을 풀고 모은다."""
+    return bool(_WANTS_PAST.search(overview))
 
 
 @dataclass
@@ -165,6 +178,7 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
 
     sections: list[SectionPlan] = []
     older = max((x.recent_days for x in t.sections), default=0)  # 이번 사건 기간
+    lift = wants_past(overview)
     for s in t.sections:
         if s.kind == "live":
             sections.append(SectionPlan(s.key, s.title, "live", ()))
@@ -184,10 +198,11 @@ def make_plan(t: Template, overview: str, slots: dict[str, str], model: JsonMode
             seen.add(k)
             qs.append(SubQuery(q, "model"))
         blocked = [] if qs else _empty_slots(t, slots, s.key)
+        lifted = lift and s.recent_days > 0
         sections.append(SectionPlan(s.key, s.title, "internal", s.servers(t.satsat), qs, blocked,
-                                    s.recent_days, s.pick_docs,
+                                    0 if lifted else s.recent_days, s.pick_docs,
                                     (s.doc_question or DEFAULT_DOC_QUESTION) if s.pick_docs else "",
-                                    older if s.history else 0))  # fmt: skip
+                                    older if s.history else 0, lifted))  # fmt: skip
     plan = Plan(sections, model_ok)
     log.info("plan 섹션 %d, 하위 질문 %d", len(sections), plan.query_count)
     return plan
@@ -262,6 +277,7 @@ def plan_from_dict(raw: dict) -> Plan:
                 int(s.get("pick_docs", 0)),
                 str(s.get("doc_question", "")),
                 int(s.get("older_days", 0)),
+                bool(s.get("period_lifted", False)),
             )  # fmt: skip
             for s in raw["sections"]
         ],

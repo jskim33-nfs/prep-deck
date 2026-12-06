@@ -6,6 +6,8 @@
 - 샅샅 문장·근거는 내부 자료다: 외부 커넥터로 넘기는 경로가 없다(sources/query.py는 칸만 받음).
 - 틀 섹션에 recent_days가 있으면(예: '현재 상황') 그보다 오래된 문서(샅샅 문서 날짜, D-46)는
   근거로 쓰지 않는다 — 같은 지역 지난 사건 보고를 지금 일처럼 쓰지 않게. 날짜 모르는 문서는 둔다.
+  뺀 문장은 버리지 않고 섹션의 stale_claims에 남겨 화면에서 따로 보여 준다. 개요가 과거 사례를
+  요구하면 계획 단계가 기간 제한을 푼다(P-31).
 - 틀 섹션에 pick_docs가 있으면(P-28) 하위 질문들로 샅샅을 검색해 상위 문서를 고르고, 그 제목으로
   다시 묻는다. 문서 이름을 나열한 질의는 답변이 안 나오고, 답변은 상위 근거 중 한두 문서만 쓰기
   때문. 같은 보고 묶음(1보·2보·최종보)은 최종보 하나만, 지난 사건 섹션은 이번 사건 기간 문서를 뺀다.
@@ -82,6 +84,23 @@ def _stale(doc_date: str, cutoff: date | None) -> bool:
     return end is not None and cutoff is not None and end < cutoff
 
 
+MAX_STALE_KEEP = 12  # 섹션마다 화면에 남기는 기간 밖 문장 수
+
+
+def _keep_stale(
+    sec: DeckSection, text: str, kind: str, eids: list[str], server: str, query: str
+) -> None:
+    """기간 밖 문서만 근거인 문장을 버리지 않고 섹션에 남긴다(화면 참고용, P-31)."""
+    text = text.strip()
+    for c in sec.stale_claims:
+        if _skey(c.text) == _skey(text):
+            c.evidence_ids += [e for e in eids if e not in c.evidence_ids]
+            return
+    if len(sec.stale_claims) < MAX_STALE_KEEP:
+        sec.stale_claims.append(Claim(f"S{len(sec.stale_claims) + 1}", text, kind,  # type: ignore[arg-type]
+                                      eids, server, query))  # fmt: skip
+
+
 def _add_answer(
     sec: DeckSection, ans: Answer, reg: EvidenceRegistry, as_query: str | None = None,
     cutoff: date | None = None,
@@ -100,6 +119,9 @@ def _add_answer(
         fresh = [e for e in evs if not _stale(e.doc_date, cutoff)]
         if not fresh:
             sec.stale += 1
+            _keep_stale(sec, s.text, s.kind, [
+                reg.add(ans.server, e.doc_id, e.page_no, e.title, e.doc_date) for e in evs
+            ], ans.server, as_query or ans.query)  # fmt: skip
             continue
         eids = [reg.add(ans.server, e.doc_id, e.page_no, e.title, e.doc_date) for e in fresh]
         old = by_text.get(_skey(s.text))
@@ -238,7 +260,7 @@ def research_section(
     rephrase: 하위 질문이 근거 문장을 하나도 못 받으면(서버 오류 아님) 바꿔 한 번 더
     (PRD 4.2 P1). today: recent_days 기준일 (시험용, 기본 오늘)."""
     sec = DeckSection(sp.key, sp.title, sp.kind, queries=[q.text for q in sp.queries],
-                      recent_days=sp.recent_days)  # fmt: skip
+                      recent_days=sp.recent_days, period_lifted=sp.period_lifted)  # fmt: skip
     cutoff = (today or date.today()) - timedelta(days=sp.recent_days) if sp.recent_days else None
     if sp.kind == "live":
         sec.status = "not_ready"  # 외부 자료 단계 전까지

@@ -199,6 +199,12 @@ def deck_view(
             "empty_text": no_data_reason(s) if s.kind == "internal" and not s.sentences else "",
             "editable": editable(t, s.key),
             "removed": sum(1 for x in deck.removed_sentences if x.section == s.key),
+            "recent_days": s.recent_days, "period_lifted": s.period_lifted,
+            # 기간 밖 자료(P-31): 덱 문장이 아니라 참고 — 샅샅 문장 그대로와 원본 쪽 링크
+            "stale": [{"text": c.text, "sources": [
+                {"title": deck.evidence[e].title, "page": deck.evidence[e].page_no,
+                 "date": deck.evidence[e].doc_date, "url": deck.evidence[e].url}
+                for e in c.evidence_ids if e in deck.evidence]} for c in s.stale_claims],
         }  # fmt: skip
         if s.key == QA_KEY:  # 예상 질문은 내용이라 보낸다 (다른 섹션의 하위 질문은 보내지 않음)
             view["qa"] = [{"question": q, "answers": [sent(x) for x in s.sentences if x.qa == q]}
