@@ -173,11 +173,15 @@ def _fig_terms(deck: Deck, eid: str) -> set[str]:
     return {w for w in words if w not in _COMMON}
 
 
-def _fig_rank(figure: str, terms: set[str]) -> tuple[int, int] | None:
-    """(현장 사진·도면인가, 겹친 낱말 수). 관련 낮으면 None."""
+def _fig_rank(figure: str, terms: set[str], own_doc: bool = False) -> tuple[int, int] | None:
+    """(현장 사진·도면인가, 겹친 낱말 수). 관련 낮으면 None.
+    own_doc(문서 제목에 개요 칸 낱말 — 이 지역·재난의 문서)이면 그 쪽의 '현장 사진'은 낱말이 안
+    겹쳐도 넣는다 — 새솔도 최종보의 눈꽃군 제설 현장 사진(문장은 고립 마을 이야기라 겹침 0).
+    재해연보 같은 전국 문서의 다른 곳 사진(강원 덱의 강남역 침수)은 넣지 않는다 (2026-12-07)."""
     hit = len(terms & _words(figure))
     photo = 1 if re.search(r"사진|도면|구조도|그림\s*\d", figure) else 0
-    if hit < 2 and not (photo and hit >= 1):
+    site = own_doc and re.search(r"현장\S*\s*(?:사진|모습)", figure)
+    if hit < 2 and not (photo and hit >= 1) and not site:
         return None
     return photo, hit
 
@@ -188,6 +192,7 @@ def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]
     seen: set[tuple[str, str, int]] = set()
     per_doc: dict[tuple[str, str], int] = {}
     total = 0
+    slot_words = {w for v in deck.slots.values() for w in v.split() if len(w) >= 2}
     for s in deck.sections:
         if s.kind != "internal" or not s.sentences:
             continue
@@ -201,7 +206,8 @@ def pick_figures(deck: Deck, pages: dict[str, PageInfo]) -> dict[str, list[str]]
                 key = (ev.server, ev.doc_id, ev.page_no)
                 if key in seen or any(c[2] == eid for c in cands):
                     continue
-                rank = _fig_rank(p.figure, _fig_terms(deck, eid))
+                own = any(w in ev.title for w in slot_words)
+                rank = _fig_rank(p.figure, _fig_terms(deck, eid), own)
                 if rank is not None:
                     cands.append((rank, -len(cands), eid))
         cands.sort(reverse=True)

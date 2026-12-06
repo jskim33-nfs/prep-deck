@@ -243,6 +243,13 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
     assert pick_figures(deck, pages) == {x.section: [eid]}
     # 그림 설명이 문장과 관련 없으면 넣지 않는다 (검수, P-33)
     assert pick_figures(deck, {eid: PageInfo("", "도로 바닥 신호등 제품 인증 안내")}) == {}
+    # 이 지역·재난 문서(제목에 칸 낱말)의 현장 사진은 낱말이 안 겹쳐도 넣고, 다른 문서면 안 넣음
+    site = {eid: PageInfo("", "<사진 1>은 눈꽃군 현장의 모습이 담긴 현장 사진으로, 제설 작업")}
+    deck.slots, title = {"region": "새솔도 고요군"}, deck.evidence[eid].title
+    assert pick_figures(deck, site) == {}
+    deck.evidence[eid].title = "새솔도 대설 상황보고(최종보)"
+    assert pick_figures(deck, site) == {x.section: [eid]}
+    deck.evidence[eid].title = title
 
     buf = io.BytesIO()
     Image.new("RGB", (800, 1200), "white").save(buf, format="PNG")
