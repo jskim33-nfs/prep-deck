@@ -105,7 +105,8 @@ def score(deck: Deck, t: Template, sc: dict[str, Any], *, first: Deck | None = N
     planted = sc.get("planted", [])
     det = detected_splits(first, planted)
     planted_kinds = {KIND.get(p.get("kind", ""), "") for p in planted}
-    extra = sum(1 for q in _shown(first) if q.kind not in planted_kinds)
+    # 카드로 묻지 않은 안내(notice)는 사용자를 멈추지 않으므로 불필요 질문으로 세지 않는다
+    extra = sum(1 for q in _shown(first) if q.kind not in planted_kinds and not q.notice)
 
     fabricated = 0
     for key in sc.get("no_answer_sections", []):

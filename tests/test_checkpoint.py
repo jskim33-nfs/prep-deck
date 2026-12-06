@@ -65,7 +65,9 @@ def test_value_split_defaults_to_final_report() -> None:
     deck = _deck(DIS, "past", TYPHOON)
     run_checkpoint(DIS, deck, None, SplitModel(VALUE_SPLIT))
     (q,) = deck.questions
-    assert q.kind == "값갈림" and q.status == "open" and q.item == "이재민 수"
+    # 보고 차수로 갈림 → 카드로 묻지 않고 최종보로 정리, 확인 필요에 안내만 (P-26)
+    assert q.kind == "값갈림" and q.status == "defaulted" and q.notice and q.item == "이재민 수"
+    assert "최종보 기준으로 정리했습니다" in q.prompt and "답하기" in q.prompt
     assert [o.label for o in q.options] == [
         "1,234명 (최종보)",
         "870명 (1보)",
@@ -74,6 +76,17 @@ def test_value_split_defaults_to_final_report() -> None:
     assert q.default == "v1" and q.answer == "v1"
     assert deck.sections[0].excluded == ["C2"]  # 기본값 바로 적용
     assert deck.sections[0].checked
+
+
+def test_value_split_without_report_order_is_asked() -> None:
+    out = {"value_splits": [{"item": "이재민 수", "values": [
+        {"value": "1,234명", "basis": "", "claims": ["C1"]},
+        {"value": "870명", "basis": "", "claims": ["C2"]}]}],
+        "target_splits": []}  # fmt: skip
+    deck = _deck(DIS, "past", TYPHOON)
+    run_checkpoint(DIS, deck, None, SplitModel(out))
+    (q,) = deck.questions
+    assert q.status == "open" and not q.notice and q.default == ALL  # 기준을 모르면 묻는다
 
 
 def test_value_split_rejects_invented_values_and_bases() -> None:
@@ -176,7 +189,8 @@ def test_apply_value_answers() -> None:
     deck = _deck(DIS, "past", TYPHOON)
     run_checkpoint(DIS, deck, None, SplitModel(VALUE_SPLIT))
     stage, _ = apply_answers(DIS, deck, None, {"Q1": "v1"}, None)
-    assert stage is None and deck.questions[0].status == "answered"  # 기본값과 같은 답
+    # 기본값과 같은 답이지만 안내(확인 필요)에서 빠지므로 다시 정리
+    assert stage == "compose" and deck.questions[0].status == "answered"
     stage, _ = apply_answers(DIS, deck, None, {"Q1": "v2"}, None)
     assert stage == "compose" and deck.sections[0].excluded == ["C1"]
     stage, _ = apply_answers(DIS, deck, None, {"Q1": ALL}, None)
@@ -241,7 +255,7 @@ def test_same_split_in_two_sections_asked_once() -> None:
     deck.sections.append(second)
     run_checkpoint(DIS, deck, None, SplitModel(VALUE_SPLIT))
     q1, q2 = deck.questions
-    assert q2.same_as == q1.id and q1.status == "open" and q2.status == "open"
+    assert q2.same_as == q1.id and q1.status == q2.status == "defaulted" and q1.notice
     assert set(q1.affects) == {"past", "current"}
     stage, _ = apply_answers(DIS, deck, None, {q1.id: "v2"}, None)
     assert stage == "compose" and q2.answer == "v2" and q2.status == "answered"

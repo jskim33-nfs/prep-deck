@@ -13,6 +13,8 @@
   기본 = 칸 없이 진행. ask_when이 있으면 그 칸이 채워졌을 때만(제품이 있을 때만 모델 묻기).
   ask_if_found가 있으면 그 섹션에서 자료가 나왔을 때만(리콜 자료가 있을 때만 모델 묻기).
 - 값 갈림(1): 같은 항목의 숫자가 근거마다 다름. 기본 = 최종보·확정 등 가장 최근, 모르면 모두 표시.
+  보고 차수(1보…최종보·확정)로 가장 최근이 하나로 정해지면 카드로 묻지 않고 그 기준으로 정리,
+  '확인 필요'에 안내만 남긴다(notice, P-26). 날짜·출처처럼 차수로 안 갈리면 묻는다.
 - 대상 갈림(3): 같은 종류의 다른 대상(모델·지역 등, 틀의 ask_if_split 칸)으로 비슷한 비중으로 갈림.
   기본 = 모두 넣고 대상을 밝혀 쓰기. 여러 사례를 모으는 섹션(target_split: false)은 묻지 않는다.
 - 신뢰 낮음(4): 등급 정책이 ask인 문장. 기본 = 넣지 않음.
@@ -188,6 +190,13 @@ def _value_question(
     all_claims = [c for _, _, cs in vals for c in cs]
     options.append(Option(ALL, "모두 넣고 출처별로 표시", [c.id for c in all_claims],
                           _evidence_of(all_claims)))  # fmt: skip
+    if best >= 1 and ranks.count(best) == 1:
+        # 보고 차수로 설명되는 갈림 → 묻지 않고 가장 최근 보고(최종보) 기준, 안내만 (P-26)
+        basis = vals[ranks.index(best)][1]
+        prompt = (f"'{item}'은(는) {basis} 기준으로 정리했습니다. "
+                  "이전 보고 시점의 값이 필요하시면 '답하기'로 골라 주세요.")  # fmt: skip
+        return Question("", "값갈림", sec.key, prompt, options, default, 1, status="defaulted",
+                        item=item, affects=[sec.key], notice=True)  # fmt: skip
     prompt = f"'{item}' 값이 자료마다 다릅니다. 어느 기준으로 정리할까요?"
     return Question("", "값갈림", sec.key, prompt,
                     options, default, 1, item=item, affects=[sec.key])  # fmt: skip

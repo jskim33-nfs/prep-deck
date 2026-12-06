@@ -206,6 +206,8 @@ def _collect_checks(t: Template, deck: Deck) -> None:
             if q.kind == "부족":
                 label = "그 정보 없이 정리"
             why = f"기본값({label})으로 정리함 — 답하면 다시 정리합니다"
+            if q.notice:
+                why = "가장 최근 보고 기준으로 정리함 — 이전 시점 값이 필요하면 답하기"
             deck.check.append(CheckItem("기본값 적용", q.section, q.prompt, why))
     for key in deck.missing_required:
         if key in asked:

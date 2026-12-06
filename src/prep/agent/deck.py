@@ -134,6 +134,8 @@ class Question:
     item: str = ""  # 값 갈림: 항목 이름 · 대상 갈림: 갈리는 칸 이름
     affects: list[str] = field(default_factory=list)  # 다시 만들 섹션
     same_as: str = ""  # 다른 섹션의 같은 갈림 질문 id → 그 답을 따른다(화면에 따로 띄우지 않음)
+    # 카드로 묻지 않고 기본값으로 정리, '확인 필요'에 안내만 (보고 차수 갈림 → 최종보, P-26)
+    notice: bool = False
 
     @property
     def free_text(self) -> bool:
