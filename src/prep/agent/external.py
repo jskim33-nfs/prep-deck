@@ -82,7 +82,7 @@ def run_external(
             log.info("external %s 실패 (%s)", src, e.kind)
             continue
         start = _next_no(deck)
-        got = filter_news(items, text, sources.now())  # 규칙으로만 거름 (P-32, LLM 없음)
+        got = filter_news(items, text)  # 규칙으로만 거름 (P-32, LLM 없음)
         for i, x in enumerate(got.kept):
             x.id = f"X{start + i}"
         deck.external += got.kept

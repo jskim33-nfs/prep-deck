@@ -3,20 +3,22 @@
 네이버 약관상 결과를 LLM에 넣을 수 없으므로(P-09) **규칙으로만** 고른다. 기사 글은 고치지 않는다.
 - 관련 낮음: 제목·요약에 검색 낱말이 충분히 없음(낱말 2개 이상이면 2개 이상, 1개면 그 1개)
 - 중복: 같은 소식을 여러 언론이 낸 것(제목 두 글자 묶음 겹침 ≥ DUP_SIMILARITY) → 먼저 온 하나만
-- 오래됨: 게시 시각이 MAX_AGE_DAYS보다 오래됨(시각 모르면 둔다)
 - 남은 것 중 MAX_KEEP건까지
+날짜로는 거르지 않는다(사용자 2026-12-06: 사전 준비 자료라 과거 보도도 쓸모 있다). 대신 게시 시각이
+RECENT_DAYS 안이면 '최신 보도', 아니면 '과거 보도 · 약 N개월 전 — 지금 상황이 아닐 수 있음'으로
+표시해, 과거 보도가 지금 상황처럼 읽히지 않게 한다(`age_label`).
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from prep.agent.deck import ExternalItem
 
 MAX_KEEP = 5
-MAX_AGE_DAYS = 14
+RECENT_DAYS = 14
 DUP_SIMILARITY = 0.5
 
 _TAG = re.compile(r"</?b>|&[a-z#0-9]+;", re.I)
@@ -27,7 +29,7 @@ _KEEP_CHARS = re.compile(r"[^0-9A-Za-z가-힣]")
 @dataclass
 class NewsFilterResult:
     kept: list[ExternalItem]
-    dropped: dict[str, int] = field(default_factory=dict)  # 관련 낮음·중복·오래됨·많음 → 건수
+    dropped: dict[str, int] = field(default_factory=dict)  # 관련 낮음·중복·많음 → 건수
 
 
 def _plain(s: str) -> str:
@@ -45,17 +47,43 @@ def _similar(a: set[str], b: set[str]) -> bool:
     return len(a & b) / len(a | b) >= DUP_SIMILARITY
 
 
-def _old(published_at: str, now: datetime) -> bool:
+def _when(s: str) -> datetime | None:
     try:
-        t = datetime.fromisoformat(published_at)
+        t = datetime.fromisoformat(s)
     except ValueError:
-        return False
-    if t.tzinfo is None:
-        return False
-    return now - t > timedelta(days=MAX_AGE_DAYS)
+        return None
+    return t if t.tzinfo is not None else None
 
 
-def filter_news(items: list[ExternalItem], query: str, now: datetime) -> NewsFilterResult:
+def _ago(days: int) -> str:
+    if days < 60:
+        return f"{days}일 전"
+    if days < 365:
+        return f"약 {days // 30}개월 전"
+    return f"약 {days // 365}년 전"
+
+
+def age_label(published_at: str, fetched_at: str) -> tuple[bool | None, str]:
+    """(최신인가, 표시 글). 받은 시각 기준 — 덱을 언제 열어도 같은 말. 시각 모르면 (None, "")."""
+    pub, got = _when(published_at), _when(fetched_at)
+    if pub is None or got is None:
+        return None, ""
+    days = max((got - pub).days, 0)
+    if days <= RECENT_DAYS:
+        return True, f"최신 보도 · {RECENT_DAYS}일 안"
+    return False, f"과거 보도 · {_ago(days)} — 지금 상황이 아닐 수 있음"
+
+
+def live_age_note(items: list[ExternalItem]) -> str:
+    """외부 자료가 모두 과거 보도면 구획 머리에 한 줄."""
+    ages = [age_label(x.published_at, x.fetched_at)[0] for x in items]
+    if items and not any(ages) and False in ages:
+        return (f"최근 {RECENT_DAYS}일 안 보도는 없습니다. 아래는 과거 보도로, "
+                "지금 상황을 나타내지 않을 수 있습니다.")  # fmt: skip
+    return ""
+
+
+def filter_news(items: list[ExternalItem], query: str) -> NewsFilterResult:
     """items는 받은 차례(최신 먼저) 그대로. query는 보낸 검색어(공개 낱말)."""
     words = [w for w in dict.fromkeys(_KEEP_CHARS.sub("", w) for w in query.split()) if len(w) >= 2]
     need = min(2, len(words))
@@ -69,9 +97,6 @@ def filter_news(items: list[ExternalItem], query: str, now: datetime) -> NewsFil
         text = _plain(x.title) + " " + _plain(x.description)
         if need and sum(1 for w in words if w in text) < need:
             drop("관련 낮음")
-            continue
-        if x.published_at and _old(x.published_at, now):
-            drop("오래됨")
             continue
         grams = _bigrams(x.title)
         if any(_similar(grams, g) for g in seen):

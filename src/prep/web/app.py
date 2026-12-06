@@ -53,6 +53,7 @@ from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
 from prep.sources.local import LocalExternal
+from prep.sources.news_filter import age_label, live_age_note
 from prep.store import open_store
 from prep.templates import QA_KEY, Template, load_templates
 from prep.web.runner import DeckRunner
@@ -174,8 +175,10 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
         "items": [{"id": x.id, "source": CATALOG[x.source].label, "tier": x.tier,
                    "title": x.title, "url": x.url, "description": x.description,
                    "published_at": x.published_at, "fetched_at": x.fetched_at,
-                   "meta": x.meta}
+                   "meta": x.meta, "recent": age_label(x.published_at, x.fetched_at)[0],
+                   "age": age_label(x.published_at, x.fetched_at)[1]}
                   for x in shown],
+        "age_note": live_age_note(shown),
         "hidden": len(deck.external) - len(shown),
     }  # fmt: skip
 

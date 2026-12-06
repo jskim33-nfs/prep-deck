@@ -1,6 +1,7 @@
 """한글 자동화로 HWP·PDF 만들기 (ARCHITECTURE 3절 — 샅샅 D-12의 한글 자동화 경험 재사용).
 
-- 각주는 한글의 진짜 각주(InsertFootnote) → HWP·PDF 모두 쪽 아래 "1)" 형식으로 따라간다.
+- 출처 주는 한글의 진짜 미주(InsertEndnote) → HWP·PDF 모두 문서 끝에 번호대로 모인다. 쪽 아래
+  각주는 본문을 가려 뒤로 뺐다(사용자 2026-12-06, P-32 보강).
 - 파일은 **암호화 작업 폴더**(샅샅 Storage.workdir, EFS)에서만 만들고, 바로 읽어 메모리로 넘긴 뒤
   폴더째 지운다(SECURITY 2절). 응답도 메모리에서.
 - 한글은 한 번에 하나(잠금). 한컴 보안 모듈이 등록돼 있지 않으면 승인 창에 멈추므로 바로 실패.
@@ -35,7 +36,7 @@ STYLE = {
     "small": (900, False),  # 끝의 출처 목록 — 본문보다 작게 (P-32)
     "figure": (900, False),  # 그림 설명 줄
 }
-FOOTNOTE_HEIGHT = 800  # 각주 8pt (P-32: 출처가 본문을 가리지 않게)
+FOOTNOTE_HEIGHT = 800  # 미주 8pt (P-32: 출처가 본문을 가리지 않게)
 FIGURE_WIDTH_MM = 110.0
 FIGURE_MAX_HEIGHT_MM = 120.0
 INDENT = {"sub": "  ", "plain": "  ", "note": "  "}
@@ -137,7 +138,7 @@ class HwpOps:
             self._run("InsertText", "HInsertText", Text=s)
 
     def footnote(self, s: str) -> None:
-        self.hwp.HAction.Run("InsertFootnote")  # 각주 칸으로 들어감
+        self.hwp.HAction.Run("InsertEndnote")  # 미주 칸(문서 끝)으로 들어감
         self._run("ParagraphShape", "HParaShape", AlignType=1)  # 왼쪽 (링크가 벌어지지 않게)
         self._run("CharShape", "HCharShape", Height=FOOTNOTE_HEIGHT, Bold=0)
         self.text(s)

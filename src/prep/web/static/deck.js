@@ -296,9 +296,11 @@ function liveBlock(live) {
       el("span", { class: "src", text: ` ${q.source} · ${state}` })));
   }
   const items = live.items || [];
+  if (live.age_note) rows.push(el("p", { class: "age-note", text: live.age_note }));
   if (items.length) {
     rows.push(el("ul", { class: "ext-items" }, items.map((x) =>
       el("li", {},
+        x.age ? el("span", { class: `age ${x.recent ? "recent" : "old"}`, text: x.age }) : null,
         el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
         x.description ? el("p", { class: "desc" }, asGiven(x.description)) : null,
         el("p", { class: "ext-meta" },

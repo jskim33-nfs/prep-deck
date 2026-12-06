@@ -1,4 +1,4 @@
-"""덱 → 내보내기 문서 (기관 보고서 서식, 출처는 각주) — PRD 4.5, 완료 기준 10.
+"""덱 → 내보내기 문서 (기관 보고서 서식, 출처는 문서 끝 미주) — PRD 4.5, 완료 기준 10.
 
 순수 함수: 덱·틀만 받아 문단 목록을 만든다. 실제 HWP·PDF는 `export.hwp`가 그린다.
 
@@ -8,7 +8,7 @@
   공공 자료는 받은 본문 그대로 + 각주(기관·게시·수집 시각·링크).
 - 외부 자료 제목의 강조 태그·글자 참조는 그릴 때만 푼다(내용을 고치지 않음).
 - 확인 필요·결정 기록·출처 목록까지 화면과 같은 순서.
-- 각주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 각주 n)과 같음'. 끝의 출처 목록은 작은
+- 주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 주 n)과 같음'(한글 미주). 출처 목록은 작은
   글씨(small)로 서버까지 — 본문에 집중하게 (P-32, 사용자 2026-12-06).
 - 그림: 근거 쪽 중 샅샅이 그림·사진을 본 쪽(has_figure)을 섹션마다 하나, 전체 MAX_FIGURES장까지
   섹션 끝에 넣는다(`figure_candidates`가 고르고, 이미지는 부르는 쪽이 샅샅에서 받아 넘긴다).
@@ -24,6 +24,7 @@ from typing import Literal
 from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, filtered_note, summary_source
 from prep.agent.external import visible_external
 from prep.sources import CATALOG
+from prep.sources.news_filter import age_label, live_age_note
 from prep.templates import QA_KEY, Template
 
 KST = timezone(timedelta(hours=9))
@@ -102,14 +103,14 @@ def figure_candidates(deck: Deck) -> list[tuple[str, str]]:
 
 
 def _shorten_repeats(blocks: list[Block]) -> None:
-    """같은 각주가 다시 나오면 '앞 각주 n)과 같음' (한글 각주 번호는 넣은 차례대로 1부터)."""
+    """같은 주가 다시 나오면 '앞 주 n)과 같음' (한글 미주 번호는 넣은 차례대로 1부터)."""
     first: dict[str, int] = {}
     n = 0
     for blk in blocks:
         for i, note in enumerate(blk.notes):
             n += 1
             if note in first:
-                blk.notes[i] = f"앞 각주 {first[note]})과 같음"
+                blk.notes[i] = f"앞 주 {first[note]})과 같음"
             else:
                 first[note] = n
 
@@ -133,7 +134,7 @@ def build_export(
     b.append(Block("title", deck.overview))
     made = kst(created_at)
     b.append(Block("meta", f"{deck.title} · 작성 {made}" if made else deck.title))
-    b.append(Block("meta", "PREP 자동 작성 — 모든 문장에 근거를 각주로 달았습니다. "
+    b.append(Block("meta", "PREP 자동 작성 — 모든 문장의 근거는 문서 끝 미주에 있습니다. "
                    "원인·책임 판단이 아닌 회의 준비 자료입니다."))  # fmt: skip
     if deck.slots:
         labels = {s.key: s.label for s in t.slots} if t else {}
@@ -233,10 +234,15 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
                              f"보낸 때 {kst(q.sent_at)}){gone}"))  # fmt: skip
     items = sorted(visible_external(t, deck), key=lambda x: x.published_at, reverse=True)
     items.sort(key=lambda x: x.tier)
+    if note := live_age_note(items):
+        out.append(Block("note", f"※ {note}"))
     for x in items:
         src = CATALOG[x.source]
         # 등급은 이름만(코드 R3·R4는 사용자에게 낯섦, 2026-12-06 사용자)
         head = f"- [{TIER.get(x.tier, x.tier)}] {as_given(x.title)}"
+        age = age_label(x.published_at, x.fetched_at)[1]
+        if age:  # 과거 보도가 지금 상황처럼 읽히지 않게 (P-32 보강)
+            head += f" ({age})"
         when = ", ".join(filter(None, [f"게시 {kst(x.published_at)}" if x.published_at else "",
                                        f"수집 {kst(x.fetched_at)}"]))  # fmt: skip
         # '기상청 기상특보 · 기상청'처럼 겹치지 않게

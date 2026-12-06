@@ -35,10 +35,10 @@ def test_every_sentence_has_footnote_without_internal_urls() -> None:
     assert sentences and all(b.notes for b in sentences)  # 모든 문장에 각주
     n_sent = len(deck.all_sentences) + len(deck.summary)
     assert len(sentences) == n_sent
-    # 각주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 각주 n)과 같음' (P-32)
+    # 각주는 짧게(문서 이름·쪽), 같은 근거가 다시 나오면 '앞 주 n)과 같음' (P-32)
     assert "화재감정 SOP 3쪽" in doc.footnotes
     assert not any("화재 샅샅" in n for n in doc.footnotes)
-    assert any(n.startswith("앞 각주 ") for n in doc.footnotes)
+    assert any(n.startswith("앞 주 ") for n in doc.footnotes)
     assert any("(AI 판독)" in n for n in doc.footnotes)  # R2 근거 표시
     # 끝의 출처 목록은 작은 글씨로, 서버까지
     small = [b for b in doc.blocks if b.kind == "small"]
@@ -81,7 +81,7 @@ def test_live_section_follows_terms_and_policy() -> None:
     deck.tier_answers["R4"] = "include"
     doc = build_export(deck, DIS)
     news = next(b for b in doc.blocks if "진로" in b.text)
-    assert news.text == '- [언론] 태풍 진로 "속보"'
+    assert news.text.startswith('- [언론] 태풍 진로 "속보" (')  # 뒤에 보도 시점 (최신·과거)
     assert "https://news.example/a" in news.notes[0] and "네이버 뉴스 검색 결과" in news.notes[0]
     assert MARK not in "\n".join(b.text for b in doc.blocks) + "\n".join(doc.footnotes)
     # 공식 자료가 언론보다 먼저
@@ -229,7 +229,7 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
               Block("item", "다", ["문서B 2쪽"])]  # fmt: skip
     _shorten_repeats(blocks)
     assert [n for b in blocks for n in b.notes] == [
-        "문서A 1쪽", "문서B 2쪽", "앞 각주 1)과 같음", "앞 각주 2)과 같음"]  # fmt: skip
+        "문서A 1쪽", "문서B 2쪽", "앞 주 1)과 같음", "앞 주 2)과 같음"]  # fmt: skip
 
     deck = _fire_deck()
     assert figure_candidates(deck) == []  # 그림 쪽이 없으면 없음
