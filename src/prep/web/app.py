@@ -39,7 +39,7 @@ from satsat.store.storage import Storage
 from satsat.store.workdir import WorkdirError
 
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
-from prep.agent.deck import Deck, Question, no_data_reason
+from prep.agent.deck import Deck, Question, no_data_reason, summary_source
 from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
 from prep.agent.pipeline import Job, new_job
@@ -264,7 +264,7 @@ def deck_view(
             {"label": t.slot(k).label if t else k, "value": v} for k, v in deck.slots.items() if v
         ],
         "summary": [
-            sent(by_id[i]) | {"from": titles.get(by_id[i].section, "")}
+            sent(by_id[i]) | {"from": summary_source(deck, by_id[i])}
             for i in deck.summary
             if i in by_id
         ],  # 어느 섹션 문장인지 함께

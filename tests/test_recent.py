@@ -204,3 +204,17 @@ def test_view_shows_stale_list_with_source_links() -> None:
     assert st["text"] == "지난 사건 누출량은 820kg이었다."
     assert st["sources"][0]["date"] == "2025-11-05" and st["sources"][0]["url"]
     assert v["evidence"] == []  # 출처 목록(덱 근거)에는 안 들어감
+
+
+def test_summary_tag_shows_doc_date_for_lifted_section() -> None:
+    from prep.agent.deck import Deck, Evidence, Sentence, summary_source
+
+    ev = {"E1": Evidence("E1", "admin", OLD, 1, "합성 재해연보", "u", doc_date="2022")}
+    x = Sentence("current-1", "current", "합성 지역에서 5명이 숨졌다.", ["E1"], "quote")
+    sec = DeckSection("current", "현재 상황(내부 보고)", "internal", sentences=[x])
+    deck = Deck("disaster-meeting", "t", "ov", {}, [sec], evidence=ev, summary=["current-1"])
+    assert summary_source(deck, x) == "현재 상황(내부 보고)"  # 제한이 걸린 보통 섹션은 제목만
+    sec.period_lifted = True  # 개요가 과거 사례를 찾아 제한을 푼 섹션 → 날짜를 붙인다
+    assert summary_source(deck, x) == "현재 상황(내부 보고) · 2022 자료"
+    ev["E1"].doc_date = ""
+    assert summary_source(deck, x).endswith("날짜 모름 자료")

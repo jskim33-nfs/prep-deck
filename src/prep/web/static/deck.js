@@ -106,7 +106,7 @@ function sentence(x, tools = null) {
   return el("li", { class: cls },
     el("span", { class: "t", text: x.text }),
     x.marked ? el("span", { class: "tag", text: "AI 판독", title: "스캔 이미지에서 AI가 읽은 글자에 기댄 문장입니다. 원본으로 확인하세요." }) : null,
-    x.from ? el("span", { class: "tag from", text: x.from, title: "이 문장이 나온 섹션" }) : null,
+    x.from ? el("span", { class: "tag from", text: x.from, title: "이 문장이 나온 섹션 (기간 제한을 푼 섹션은 근거 문서 날짜도)" }) : null,
     x.evidence.map(chip), tools);
 }
 

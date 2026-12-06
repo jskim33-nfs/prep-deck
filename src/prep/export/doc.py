@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence
+from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, summary_source
 from prep.agent.external import visible_external
 from prep.sources import CATALOG
 from prep.templates import QA_KEY, Template
@@ -114,8 +114,7 @@ def build_export(deck: Deck, t: Template | None, *, created_at: str = "") -> Exp
     by_id = {x.id: x for x in deck.all_sentences}
     summary = [by_id[i] for i in deck.summary if i in by_id]
     if summary:
-        titles = {s.key: s.title for s in deck.sections}
-        b += [_sentence(deck, x, "□", titles.get(x.section, "")) for x in summary]
+        b += [_sentence(deck, x, "□", summary_source(deck, x)) for x in summary]
     else:
         b.append(Block("plain", "요약할 문장이 없습니다. 확인 필요를 보세요."))
     history("")

@@ -219,6 +219,23 @@ def no_data_reason(s: DeckSection) -> str:
     return NO_DATA_TEXT
 
 
+def summary_source(deck: Deck, x: Sentence) -> str:
+    """핵심 요약 문장 꼬리표: 나온 섹션 제목. 기간 제한을 푼 섹션(P-31)이면 근거 문서 날짜를
+    붙인다 — 요약에서 지난 자료가 지금 일처럼 읽히지 않게 ('현재 상황 · 2022')."""
+    sec = next((s for s in deck.sections if s.key == x.section), None)
+    if sec is None:
+        return ""
+    if not sec.period_lifted:
+        return sec.title
+    dates: list[str] = []
+    for e in x.evidence_ids:
+        d = deck.evidence[e].doc_date if e in deck.evidence else ""
+        if d and d not in dates:
+            dates.append(d)
+    when = ", ".join(sorted(dates)[:2]) if dates else "날짜 모름"
+    return f"{sec.title} · {when} 자료"
+
+
 def deck_to_dict(d: Deck) -> dict:
     return asdict(d)
 
