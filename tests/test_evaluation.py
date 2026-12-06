@@ -66,6 +66,21 @@ def test_score_counts_and_has_no_deck_text() -> None:
     assert r["sentences"] == r["with_evidence"] > 0
     assert r["fabricated"] == 0  # 리콜 섹션은 비어 있음
     assert r["confused"] == 0  # 'current' 섹션 없음 → 요약에만 있으면 셈
+    # 요약에 든 문장의 값은 혼동으로 센다 — 단 지난 사건 섹션(history) 문장은 표시가 붙어 빼고 셈
+    x = deck.sections[0].sentences[0]
+    deck.summary = [x.id]
+    assert (
+        score(deck, FIRE, SC | {"must_not_claim": [{"value": x.text[:6], "as": "t"}]})["confused"]
+        == 1
+    )
+    import dataclasses
+
+    hist = dataclasses.replace(FIRE, sections=tuple(
+        dataclasses.replace(s, history=s.key == x.section) for s in FIRE.sections))  # fmt: skip
+    assert (
+        score(deck, hist, SC | {"must_not_claim": [{"value": x.text[:6], "as": "t"}]})["confused"]
+        == 0
+    )
     blob = json.dumps(r, ensure_ascii=False)
     assert not any(t[:12] in blob for t in _texts())  # 결과에 덱 문장 없음
     # 지어내기: 자료가 있는 섹션을 '없어야 함'으로 두면 셈

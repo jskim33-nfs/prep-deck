@@ -116,7 +116,9 @@ def score(deck: Deck, t: Template, sc: dict[str, Any], *, first: Deck | None = N
 
     current = [x.text for x in sents if x.section == "current"]
     by_id = {x.id: x for x in sents}
-    summary = [by_id[i].text for i in deck.summary if i in by_id]
+    # 요약 중 지난 사건 섹션(history) 문장은 섹션 이름이 붙어 나와(P-24) 혼동으로 세지 않는다
+    hist = {x.key for x in t.sections if x.history}
+    summary = [by_id[i].text for i in deck.summary if i in by_id and by_id[i].section not in hist]
     confused = sum(1 for m in sc.get("must_not_claim", [])
                    if any(str(m.get("value", "")) in s for s in current + summary))  # fmt: skip
 
