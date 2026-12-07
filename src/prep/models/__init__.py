@@ -75,6 +75,10 @@ class OllamaJson:
     base_url: str = OLLAMA_URL
     timeout: float = DEFAULT_TIMEOUT
     poster: Poster = _post
+    # 마지막 호출 뒤 모델을 GPU에 둘 시간 (Ollama keep_alive: '-1' 계속, '30m' 등).
+    # 비우면 Ollama 기본(5분) — 샅샅이 '계속'으로 올려 둔 같은 모델도 PREP 호출 뒤 5분이면
+    # 내려가므로 운영에선 '-1'
+    keep_alive: str = ""
 
     def __post_init__(self) -> None:
         parts = urlsplit(self.base_url)
@@ -91,6 +95,7 @@ class OllamaJson:
             "think": False,
             "format": schema,
             "options": {"temperature": SATSAT_TEMPERATURE, "num_ctx": SATSAT_NUM_CTX},
+            **self._keep(),
         }
         t0 = time.monotonic()
         out = self.poster(self.base_url + "/api/chat", payload, self.timeout)
@@ -105,6 +110,18 @@ class OllamaJson:
             raise ModelError("모델 JSON이 객체가 아닙니다.")
         log.info("model json %dms", int((time.monotonic() - t0) * 1000))
         return data
+
+    def _keep(self) -> dict[str, Any]:
+        if not self.keep_alive:
+            return {}
+        # '-1'(계속)은 숫자로 보내야 Ollama가 '내리지 않음'으로 읽는다 (샅샅과 같음)
+        return {"keep_alive": -1 if self.keep_alive == "-1" else self.keep_alive}
+
+    def warm(self) -> None:
+        """모델을 미리 올려 둔다 — 덱 만들 때와 같은 문맥 길이로(다르면 Ollama가 다시 올린다)."""
+        self.poster(self.base_url + "/api/generate",
+                    {"model": self.model, "options": {"num_ctx": SATSAT_NUM_CTX}, **self._keep()},
+                    self.timeout)  # fmt: skip
 
 
 def make_model(spec: str, **kw: Any) -> JsonModel:

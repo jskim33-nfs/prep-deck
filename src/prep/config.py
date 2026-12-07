@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MODEL = "ollama:gemma4:31b"
 DEFAULT_PORT = 8002
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_KEEP_RE = re.compile(r"^(-1|\d{1,4}[smh])$")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 
@@ -67,6 +68,8 @@ class Settings:
     # 끈 샅샅 서버 (예: 공개 주소에서 화재 자료를 막을 때 'fire'). 그 서버는 부르지 않고,
     # 그 서버를 쓰는 틀은 화면·새 덱·지난 덱 열람에서 모두 빠진다.
     satsat_off: tuple[str, ...] = ()
+    # 모델을 GPU에 둘 시간 (Ollama keep_alive). '-1'=계속, '30m'·'4h' 등. 비우면 Ollama 기본(5분)
+    model_keep_alive: str = ""
 
     def __post_init__(self) -> None:
         data_dir = self.data_dir.resolve()
@@ -82,6 +85,8 @@ class Settings:
         for src in self.external_sources:
             if not _NAME_RE.match(src):
                 raise ConfigError("외부 자료 출처 이름이 올바르지 않습니다.")
+        if self.model_keep_alive and not _KEEP_RE.match(self.model_keep_alive):
+            raise ConfigError("PREP_MODEL_KEEP_ALIVE는 -1 또는 30m·4h 같은 값입니다.")
         for name in self.satsat_off:
             if not _NAME_RE.match(name):
                 raise ConfigError("PREP_SATSAT_OFF의 서버 이름이 올바르지 않습니다.")
@@ -164,5 +169,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         port=port,
         retention_days=retention,
+        model_keep_alive=env.get("PREP_MODEL_KEEP_ALIVE", "").strip(),
         satsat_off=tuple(s.strip() for s in env.get("PREP_SATSAT_OFF", "").split(",") if s.strip()),
     )

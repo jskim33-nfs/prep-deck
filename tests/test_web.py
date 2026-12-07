@@ -15,7 +15,7 @@ from satsat.store.storage import Storage
 from prep.config import REPO_ROOT, Settings
 from prep.deckstore import DeckStore
 from prep.templates import load_templates
-from prep.web.app import PrepContext, active_templates, create_app
+from prep.web.app import PrepContext, create_app, split_templates
 from prep.web.runner import DeckRunner
 from test_deck_flow import OV, FakeSatsat, RuleModel, pool
 
@@ -331,12 +331,16 @@ def test_satsat_off_hides_fire_template_and_old_decks(ctx: PrepContext, tmp_path
     c = client(ctx, "kim")
     did = make_deck(ctx, c)
     off = Settings(data_dir=tmp_path / "data", satsat_off=("fire",))
-    ctx.templates = active_templates(off)
+    ctx.templates, ctx.disabled = split_templates(off)
     c = client(ctx, "kim")
-    assert [t["name"] for t in c.get("/api/me").json()["templates"]] == ["disaster-meeting"]
+    me = c.get("/api/me").json()
+    assert [t["name"] for t in me["templates"]] == ["disaster-meeting"]
+    # 꺼 둔 틀은 이름과 '보안상 비활성화' 문구만 (고를 수 없음)
+    [d] = me["disabled_templates"]
+    assert d["name"] == "fire-briefing" and "보안상" in d["notice"] and "description" not in d
     assert did not in {d["id"] for d in c.get("/api/decks").json()["decks"]}
     r = c.post("/api/decks", json={"template": "fire-briefing", "overview": OV}, headers=H)
-    assert r.status_code == 400
+    assert r.status_code == 403 and "보안상" in r.json()["detail"]
     for path in (f"/api/decks/{did}", f"/api/decks/{did}/events",
                  f"/api/decks/{did}/export/hwpx", f"/api/decks/{did}/figure/E1"):  # fmt: skip
         assert c.get(path).status_code == 404, path
@@ -345,5 +349,5 @@ def test_satsat_off_hides_fire_template_and_old_decks(ctx: PrepContext, tmp_path
     for name, body in posts.items():
         assert c.post(f"/api/decks/{did}/{name}", json=body, headers=H).status_code == 404, name
     # 지운 것은 아님 — 설정을 되돌리면 다시 열린다
-    ctx.templates = load_templates(REPO_ROOT / "templates")
+    ctx.templates, ctx.disabled = load_templates(REPO_ROOT / "templates"), {}
     assert client(ctx, "kim").get(f"/api/decks/{did}").status_code == 200

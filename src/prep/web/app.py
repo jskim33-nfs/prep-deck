@@ -102,6 +102,7 @@ QID_RE = re.compile(r"^Q\d{1,3}$")
 SECTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 SENT_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}-\d{1,3}$")
 EID_RE = re.compile(r"^E\d{1,4}$")
+DISABLED_NOTICE = "보안상 이 주소에서는 비활성화해 두었습니다 (내부 감식 자료 보호)."
 
 
 @dataclass
@@ -115,6 +116,8 @@ class PrepContext:
     limiter: auth.RateLimiter = field(default_factory=lambda: auth.RateLimiter(RATE_LIMITS))
     start_worker: bool = True
     exporter: Exporter | None = None  # 한글 자동화 (없으면 화면 인쇄만)
+    # 꺼 둔 틀(PREP_SATSAT_OFF) — 화면에 '보안상 비활성화'로만 보인다. 만들기·열람 불가
+    disabled: dict[str, Template] = field(default_factory=dict)
 
 
 class LoginBody(BaseModel):
@@ -334,6 +337,17 @@ def create_app(ctx: PrepContext) -> FastAPI:
                     ctx.store.purge_expired()
 
             threading.Thread(target=purge_loop, name="prep-purge", daemon=True).start()
+            if ctx.settings.model_keep_alive:  # 모델을 미리 GPU에 (첫 덱도 기다리지 않게)
+
+                def warm() -> None:
+                    m = ctx.runner.model_factory()
+                    try:
+                        if m is not None and hasattr(m, "warm"):
+                            m.warm()
+                    except ModelError:
+                        log.warning("모델 미리 올리기 실패")
+
+                threading.Thread(target=warm, name="prep-warm", daemon=True).start()
             src = ctx.runner.sources
             if src is not None and src.local is not None and src.collect_sources():
 
@@ -458,6 +472,11 @@ def create_app(ctx: PrepContext) -> FastAPI:
                 }
                 for t in ctx.templates.values()
             ],  # fmt: skip
+            # 꺼 둔 틀: 이름만 보이고 고를 수 없다 (설명·예시 없음)
+            "disabled_templates": [
+                {"name": t.name, "title": t.title, "notice": DISABLED_NOTICE}
+                for t in ctx.disabled.values()
+            ],
             "stages": STAGE_LABELS,
         }
 
@@ -466,6 +485,8 @@ def create_app(ctx: PrepContext) -> FastAPI:
     @app.post("/api/decks")
     def api_deck_create(body: DeckBody, request: Request) -> dict:
         limit(request, "deck_create")
+        if body.template in ctx.disabled:
+            raise HTTPException(403, DISABLED_NOTICE)
         t = ctx.templates.get(body.template)
         if t is None:
             raise HTTPException(400, "알 수 없는 회의 종류입니다.")
@@ -662,29 +683,33 @@ def create_app(ctx: PrepContext) -> FastAPI:
 # ───────── 실행 ─────────
 
 
-def active_templates(settings: Settings) -> dict[str, Template]:
-    """쓸 덱 틀. 끈 샅샅 서버(PREP_SATSAT_OFF)를 쓰는 틀은 뺀다 → 목록·새 덱·지난 덱 열람이
-    모두 막힌다(공개 주소에서 화재 자료를 막을 때)."""
+def split_templates(settings: Settings) -> tuple[dict[str, Template], dict[str, Template]]:
+    """(쓸 덱 틀, 꺼 둔 덱 틀). 끈 샅샅 서버(PREP_SATSAT_OFF)를 쓰는 틀은 꺼 둔다 → 화면에는
+    '보안상 비활성화'로만 보이고, 새 덱·지난 덱 열람은 모두 막힌다
+    (공개 주소에서 화재 자료를 막을 때)."""
     off = set(settings.satsat_off)
-    templates = {
-        k: t
-        for k, t in load_templates(settings.templates_dir).items()
-        if not off & set(missing_servers(t, ()))
-    }
-    if not templates:
+    active: dict[str, Template] = {}
+    disabled: dict[str, Template] = {}
+    for k, t in load_templates(settings.templates_dir).items():
+        (disabled if off & set(missing_servers(t, ())) else active)[k] = t
+    if not active:
         raise ConfigError("PREP_SATSAT_OFF로 모든 덱 틀이 꺼졌습니다.")
-    return templates
+    return active, disabled
+
+
+def active_templates(settings: Settings) -> dict[str, Template]:
+    return split_templates(settings)[0]
 
 
 def build_context(settings: Settings, storage: Storage | None = None) -> PrepContext:
     storage = storage or open_store(settings)
-    templates = active_templates(settings)
+    templates, disabled = split_templates(settings)
     store = DeckStore(storage, retention_days=settings.retention_days)
     pool = SatsatPool.from_settings(settings)
 
     def model_factory() -> JsonModel | None:
         try:
-            return make_model(settings.model)
+            return make_model(settings.model, keep_alive=settings.model_keep_alive)
         except ModelError:
             return None  # 모델 없이도 덱은 끝까지 (샅샅 문장 그대로)
 
@@ -700,7 +725,7 @@ def build_context(settings: Settings, storage: Storage | None = None) -> PrepCon
     runner = DeckRunner(store, templates, model_factory=model_factory, pool=pool,
                         sources=sources, audit=audit)  # fmt: skip
     return PrepContext(settings, conn, store, templates, runner, lock=lock,
-                       exporter=Exporter(storage.workdir))  # fmt: skip
+                       exporter=Exporter(storage.workdir), disabled=disabled)  # fmt: skip
 
 
 _app: FastAPI | None = None

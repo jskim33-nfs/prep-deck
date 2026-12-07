@@ -11,6 +11,7 @@ const EXT_NOTE = {
 const STATE = { running: "만드는 중", done: "완료", failed: "만들지 못함" };
 
 let templates = [];
+let disabledKinds = []; // 보안상 꺼 둔 회의 종류 — 보이기만, 고를 수 없음
 
 function chosen() {
   const r = document.querySelector('input[name="kind"]:checked');
@@ -35,6 +36,12 @@ function renderKinds() {
         el("input", { type: "radio", name: "kind", value: t.name, checked: i === 0, onchange: showKindHelp }),
         el("b", { text: t.title }),
         el("span", { text: t.description || "" }))
+    ),
+    ...disabledKinds.map((t) =>
+      el("label", { class: "kind off", title: t.notice },
+        el("input", { type: "radio", name: "kind", value: t.name, disabled: true }),
+        el("b", { text: t.title }),
+        el("span", { class: "off-note", text: t.notice }))
     )
   );
   showKindHelp();
@@ -85,6 +92,7 @@ document.getElementById("new-deck").addEventListener("submit", async (ev) => {
 (async () => {
   const me = await initHeader();
   templates = me.templates;
+  disabledKinds = me.disabled_templates || [];
   renderKinds();
   loadDecks();
 })();

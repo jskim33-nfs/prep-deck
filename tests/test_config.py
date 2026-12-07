@@ -115,3 +115,28 @@ def test_satsat_off_drops_server(tmp_path: Path) -> None:
     assert [x.name for x in s.satsat] == ["admin"] and s.satsat_off == ("fire",)
     with pytest.raises(ConfigError):
         load_settings({"PREP_DATA_DIR": str(tmp_path), "PREP_SATSAT_OFF": "Fire!"})
+
+
+def test_model_keep_alive(tmp_path: Path) -> None:
+    """PREP_MODEL_KEEP_ALIVE: -1(계속)은 숫자로 보낸다. 비우면 keep_alive를 보내지 않는다."""
+    from prep.models import OllamaJson
+
+    assert (
+        load_settings(
+            {"PREP_DATA_DIR": str(tmp_path), "PREP_MODEL_KEEP_ALIVE": "-1"}
+        ).model_keep_alive
+        == "-1"
+    )
+    with pytest.raises(ConfigError):
+        load_settings({"PREP_DATA_DIR": str(tmp_path), "PREP_MODEL_KEEP_ALIVE": "forever"})
+    sent: list[dict] = []
+
+    def poster(url: str, payload: dict, timeout: float) -> dict:
+        sent.append(payload)
+        return {"message": {"content": "{}"}}
+
+    OllamaJson("m", poster=poster, keep_alive="-1").generate_json("s", "u", {})
+    OllamaJson("m", poster=poster, keep_alive="30m").warm()
+    OllamaJson("m", poster=poster).generate_json("s", "u", {})
+    assert sent[0]["keep_alive"] == -1 and sent[1]["keep_alive"] == "30m"
+    assert "keep_alive" not in sent[2]
