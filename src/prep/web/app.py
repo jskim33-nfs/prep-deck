@@ -44,13 +44,13 @@ from prep.agent.deck import Deck, Question, filtered_note, no_data_reason, summa
 from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
 from prep.agent.pipeline import Job, new_job
-from prep.client.satsat import SatsatPool
+from prep.client.satsat import SatsatError, SatsatPool
 from prep.config import Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.export.doc import build_export
-from prep.export.figures import fetch_material
+from prep.export.figures import fetch_material, figure_png
 from prep.export.hwp import Exporter, ExportUnavailable
-from prep.export.material import export_name
+from prep.export.material import deck_heading, export_name
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
@@ -65,11 +65,14 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 COOKIE = "prep_session"
 CSRF_HEADER = "x-prep"
 PUBLIC_PATHS = {"/login", "/api/login"}
-RATE_LIMITS = {"deck_create": 5, "deck_read": 120, "deck_answer": 30, "deck_export": 10}
+RATE_LIMITS = {
+    "deck_create": 5, "deck_read": 120, "deck_answer": 30, "deck_export": 10, "deck_figure": 240,
+}  # fmt: skip
 EXPORT_TYPES = {"hwpx": "application/hwp+zip", "pdf": "application/pdf"}
 NO_EXPORT = "이 서버에서 한글(HWP)·PDF를 만들 수 없습니다. 화면의 인쇄로 PDF를 저장하세요."
 MAX_OVERVIEW = 1000
 SSE_WAIT = 15.0
+FIGURE_PX = 1100  # 화면 그림 긴 변 (내보내기보다 작게)
 PURGE_EVERY = 6 * 3600
 COLLECT_EVERY = 30 * 60  # 주기 수집형 외부 자료 (ARCHITECTURE 10절)
 
@@ -98,6 +101,7 @@ STAGE_LABELS = {
 QID_RE = re.compile(r"^Q\d{1,3}$")
 SECTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 SENT_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}-\d{1,3}$")
+EID_RE = re.compile(r"^E\d{1,4}$")
 
 
 @dataclass
@@ -198,9 +202,13 @@ def deck_view(
     titles = {s.key: s.title for s in deck.sections}
     used = deck.used_evidence()
     num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
+    figs = deck.shown_figures()
     sections = []
     for s in deck.sections:
         view = {
+            # 참고 그림(P-37): 그림 자체는 /figure/{근거}로 따로 (샅샅에서 그때그때)
+            "figures": [{"id": e, "n": num.get(e), "title": deck.evidence[e].title,
+                         "page": deck.evidence[e].page_no} for e in figs.get(s.key, [])],
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
             "sentences": [sent(x) for x in s.sentences],
             "empty_text": no_data_reason(s) if s.kind == "internal" and not s.sentences else "",
@@ -267,6 +275,7 @@ def deck_view(
         "history": history,
         "template_title": deck.title,
         "overview": deck.overview,
+        "heading": deck_heading(deck, t),  # 짧은 제목 (P-37)
         "slots": [
             {"label": t.slot(k).label if t else k, "value": v} for k, v in deck.slots.items() if v
         ],
@@ -538,6 +547,25 @@ def create_app(ctx: PrepContext) -> FastAPI:
         audit(request, "deck_rebuild", f"{deck_id}:{body.section}")
         ctx.runner.submit(deck_id, user)
         return {"ok": True}
+
+    @app.get("/api/decks/{deck_id}/figure/{eid}")
+    def api_deck_figure(deck_id: str, eid: str, request: Request) -> Response:
+        """덱에 골라 둔 참고 그림 하나 (P-37). 샅샅에서 받아 메모리에서 바로 — 저장·캐시 없음."""
+        limit(request, "deck_figure")
+        user = user_of(request)
+        if not EID_RE.match(eid):
+            raise HTTPException(404, "그림이 없습니다.")
+        job = ctx.store.get(own_deck_id(deck_id), user)
+        if job is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        try:
+            png = figure_png(job.deck, eid, ctx.runner.pool, user, max_px=FIGURE_PX)
+        except KeyError as e:
+            raise HTTPException(404, "그림이 없습니다.") from e
+        except (SatsatError, ValueError) as e:
+            raise HTTPException(502, "샅샅에서 그림을 받지 못했습니다.") from e
+        return Response(png, media_type="image/png",
+                        headers={"Cache-Control": "private, no-store"})  # fmt: skip
 
     @app.get("/api/decks/{deck_id}/export/{fmt}")
     def api_deck_export(deck_id: str, fmt: str, request: Request) -> Response:

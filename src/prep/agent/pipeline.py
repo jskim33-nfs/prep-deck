@@ -42,6 +42,7 @@ from prep.agent.research import (
 )
 from prep.agent.verify import verify_deck
 from prep.client.satsat import SatsatPool
+from prep.export.figures import choose_figures
 from prep.models import JsonModel
 from prep.sources import CATALOG
 from prep.sources.live import ExternalSources
@@ -138,6 +139,7 @@ def run_job(
             apply_edits(deck)  # 사용자가 뺀 문장·정한 순서는 다시 만들어도 따라간다
             deck.summary = pick_summary(t, deck, model)
             _collect_checks(t, deck)
+            choose_figures(deck, pool, user, model)  # 화면·내보내기 참고 그림 (P-37)
         # 재시작한 단계는 이어서 한 시간만 더해진다
         deck.timings[stage] = round(deck.timings.get(stage, 0.0) + time.monotonic() - t0, 2)
         job.stage = STAGES[STAGES.index(stage) + 1]

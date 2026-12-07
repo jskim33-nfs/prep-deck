@@ -85,7 +85,8 @@ function head(d) {
     d.status === "done" && d.timings ? el("span", { text: `만드는 데 ${Math.round(Object.values(d.timings).reduce((a, b) => a + b, 0))}초` }) : null);
   return el("header", { class: "doc-head" },
     el("p", { class: "doc-kind", text: d.template_title }),
-    el("h1", { class: "doc-title", text: d.overview }),
+    el("h1", { class: "doc-title", text: d.heading || d.overview }),
+    d.heading && d.heading !== d.overview ? el("p", { class: "doc-overview" }, el("b", { text: "개요" }), d.overview) : null,
     meta,
     d.slots && d.slots.length ? el("ul", { class: "slots", "aria-label": "개요에서 뽑은 정보" },
       d.slots.map((s) => el("li", {}, el("b", { text: s.label }), s.value))) : null);
@@ -187,6 +188,19 @@ function staleBlock(s) {
         ]))))));
 }
 
+// 참고 그림(P-37): 근거 쪽의 사진·그림 — 내보내기와 같은 그림, 두 장씩 나란히. 누르면 근거 안내
+let figNo = 0;
+function figureBlock(s) {
+  if (!s.figures || !s.figures.length) return null;
+  return el("div", { class: "figs" }, s.figures.map((f) => {
+    figNo += 1;
+    return el("figure", { class: "fig" },
+      el("img", { src: `/api/decks/${encodeURIComponent(id)}/figure/${encodeURIComponent(f.id)}`,
+        alt: `그림 ${figNo}. ${f.title || "(제목 없음)"} ${f.page}쪽`, loading: "lazy" }),
+      el("figcaption", {}, `그림 ${figNo}. ${f.title || "(제목 없음)"} ${f.page}쪽 `, chip(f.id)));
+  }));
+}
+
 function sectionBlock(no, title, body, extraClass = "", notes = null) {
   return el("section", { class: extraClass },
     el("h2", {}, el("span", { class: "no", text: ROMAN[no] || String(no + 1) + "." }), title), notes, body);
@@ -194,6 +208,7 @@ function sectionBlock(no, title, body, extraClass = "", notes = null) {
 
 function renderDeck(d) {
   evById = Object.fromEntries(d.evidence.map((e) => [e.id, e]));
+  figNo = 0;
   let no = 0;
   const parts = [head(d), decided(d, "")];
   if (d.status === "failed") {
@@ -223,7 +238,7 @@ function renderDeck(d) {
     const lifted = s.period_lifted
       ? el("p", { class: "period-note", text: "개요에서 과거 사례를 찾으셔서 기간 제한 없이 모았습니다. 지난 사건 보고가 섞여 있을 수 있으니 근거의 날짜를 확인하세요." })
       : null;
-    parts.push(sectionBlock(no++, s.title, [lifted, body, staleBlock(s)], "", [decided(d, s.key), sectionTools(s)]));
+    parts.push(sectionBlock(no++, s.title, [lifted, body, figureBlock(s), staleBlock(s)], "", [decided(d, s.key), sectionTools(s)]));
   }
 
   if (d.check.length) {

@@ -16,6 +16,7 @@ from prep.agent.deck import ExternalItem, ExternalQuery
 from prep.agent.pipeline import build_deck
 from prep.export.doc import build_export
 from prep.export.hwp import Exporter, ExportUnavailable, write
+from prep.export.material import deck_heading
 from test_deck_flow import FIRE, OV, FakeSatsat, RuleModel, pool
 from test_external import DIS, DIS_OV, DisModel
 
@@ -29,7 +30,10 @@ def _fire_deck():
 def test_every_sentence_has_footnote_without_internal_urls() -> None:
     deck = _fire_deck()
     doc = build_export(deck, FIRE, created_at="2026-12-04T12:00:00+00:00")
-    assert doc.blocks[0].kind == "title" and doc.blocks[0].text == OV
+    # 제목은 개요 문장이 아니라 공개 칸으로 짧게, 개요는 그 아래 (P-37)
+    assert doc.blocks[0].kind == "title" and doc.blocks[0].text == deck_heading(deck, FIRE)
+    assert doc.blocks[0].text != OV and doc.blocks[0].text.endswith("화재 감식 준비 자료")
+    assert doc.title == doc.blocks[0].text and doc.blocks[2].text == f"개요: {OV}"
     assert "2026. 12. 04. 21:00" in doc.blocks[1].text  # 한국 시각
     sentences = [b for b in doc.blocks if (b.strong or b.text).startswith(("□ ", "○ "))]
     assert sentences and all(b.notes for b in sentences)  # 모든 문장에 각주
@@ -82,7 +86,11 @@ def test_live_section_follows_terms_and_policy() -> None:
     doc = build_export(deck, DIS)
     news = next(b for b in doc.blocks if "진로" in b.text)
     assert news.text.startswith('- [언론] 태풍 진로 "속보" (')  # 뒤에 보도 시점 (최신·과거)
-    assert "https://news.example/a" in news.notes[0] and "네이버 뉴스 검색 결과" in news.notes[0]
+    # 주는 짧게: '네이버 뉴스, 게시일, 링크' (P-37)
+    assert news.notes[0].startswith("네이버 뉴스, 20") and news.notes[0].endswith(
+        ", https://news.example/a"
+    )
+    assert "수집" not in news.notes[0] and "검색 결과" not in news.notes[0]
     assert MARK not in "\n".join(b.text for b in doc.blocks) + "\n".join(doc.footnotes)
     # 공식 자료가 언론보다 먼저
     order = [b.text for b in doc.blocks if b.text.startswith(("- [공공", "- [언론"))]
@@ -276,10 +284,19 @@ def test_repeated_footnotes_point_back_and_figures_go_in_sections() -> None:
     buf = io.BytesIO()
     Image.new("RGB", (800, 1200), "white").save(buf, format="PNG")
     png = buf.getvalue()
+    deck.figures = None  # 이전 덱(골라 둔 그림 없음) → 받아 온 그림으로 다시 고름
     doc = build_export(deck, FIRE, pages=pages, figures={eid: png})
     figs = [b for b in doc.blocks if b.kind == "figure"]
     assert len(figs) == 1 and figs[0].text.startswith("그림 1. ") and figs[0].images == [png]
     assert [b for b in build_export(deck, FIRE, pages=pages).blocks if b.kind == "figure"] == []
+    # 덱을 만들 때 골라 둔 그림(P-37)은 다시 고르지 않고 그대로 (쪽 글이 없어도)
+    deck.figures = {x.section: [eid]}
+    stored = build_export(deck, FIRE, pages={}, figures={eid: png})
+    assert [b.images for b in stored.blocks if b.kind == "figure"] == [[png]]
+    deck.figures = {}
+    assert [b for b in build_export(deck, FIRE, pages=pages, figures={eid: png}).blocks
+            if b.kind == "figure"] == []  # fmt: skip
+    deck.figures = None
     assert figure_size(png) == (80.0, 120.0)  # 세로로 긴 쪽은 높이 120mm에 맞춤
 
     ops = FakeOps()

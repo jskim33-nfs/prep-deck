@@ -66,6 +66,7 @@ policy: {R1: include, R2: include_marked, R3: include, R4: ask, R5: exclude}
 external_query: auto
 external_sources: [kma_warning, safety_sms, policy_news, naver_news]
 file_name: "{region} {disaster_name} {disaster_kind} 회의자료"   # 내려받는 파일 이름 (공개 칸만, P-33)
+heading: "{region} {disaster_name} {disaster_kind} 상황 회의 자료"   # 자료 제목 (공개 칸만, P-37)
 news_query: "{disaster_name} {region} {disaster_kind}"   # 공개 칸만 (sources/query.py)
 max_questions: 3
 

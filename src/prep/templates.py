@@ -152,6 +152,8 @@ class Template:
     news_query: str = ""
     # 내려받는 파일 이름 틀 (`{칸}`은 public 칸만, 빈 칸은 빠짐) — 'PREP-날짜-ID' 대신 (P-33)
     file_name: str = ""
+    # 자료 제목 틀 (`{칸}`은 public 칸만, 빈 칸은 빠짐) — 개요 문장 대신 짧게 (P-37)
+    heading: str = ""
     # 예상 질문 틀 (`{칸}` 채움). 있으면 sections 끝에 '예상 질문과 답' 섹션이 붙는다
     qa: tuple[str, ...] = ()
     description: str = ""
@@ -296,6 +298,7 @@ def _build(raw: dict, fname: str) -> Template:
             external_sources=tuple(str(x) for x in raw.get("external_sources") or []),
             news_query=str(raw.get("news_query", "")).strip(),
             file_name=str(raw.get("file_name", "")).strip(),
+            heading=str(raw.get("heading", "")).strip(),
             qa=tuple(str(q) for q in raw.get("qa") or []),
             description=str(raw.get("description", "")),
         )
@@ -425,9 +428,10 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
         for n in names:
             if n not in t.public_slot_keys:  # 사람·주소 칸이 검색어로 나가지 않게
                 raise bad(f"news_query의 '{{{n}}}'는 public 칸이 아닙니다.")
-    for n in _placeholders(t.file_name, fname) if t.file_name else []:
-        if n not in t.public_slot_keys:  # 파일 이름은 받는 사람 모두에게 보인다
-            raise bad(f"file_name의 '{{{n}}}'는 public 칸이 아닙니다.")
+    for key, pattern in (("file_name", t.file_name), ("heading", t.heading)):
+        for n in _placeholders(pattern, fname) if pattern else []:
+            if n not in t.public_slot_keys:  # 파일 이름·제목은 받는 사람 모두에게 보인다
+                raise bad(f"{key}의 '{{{n}}}'는 public 칸이 아닙니다.")
     if len(t.qa) > MAX_QUERIES_PER_SECTION:
         raise bad(f"qa(예상 질문)는 {MAX_QUERIES_PER_SECTION}개까지입니다.")
     for q in t.qa:

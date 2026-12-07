@@ -266,3 +266,60 @@ def test_all_default_closes_open_questions(ctx: PrepContext) -> None:
     d = c.get(f"/api/decks/{did}").json()
     assert all(q["status"] == "defaulted" for q in d["questions"])
     assert any(x["kind"] == "기본값 적용" for x in d["check"])
+
+
+class FigSatsat(FakeSatsat):
+    """가짜 샅샅 + 근거 쪽 하나에 그림(설명·이미지)."""
+
+    def __call__(self, method: str, url: str, headers: dict, body: bytes | None, timeout: float):
+        import io
+        import json as _json
+        import urllib.parse as _up
+
+        from PIL import Image
+
+        from test_deck_flow import DOC_A, PAGES
+
+        path = _up.urlsplit(url).path
+        if path == f"/api/page/{DOC_A}/3":
+            self.urls.append(url)
+            page = PAGES[(DOC_A, 3)] | {"figure": "컴프레서 기동 릴레이 용융흔 사진",
+                                         "image": "/img/figA0001"}  # fmt: skip
+            return 200, _json.dumps(page).encode()
+        if path == "/img/figA0001":
+            self.urls.append(url)
+            buf = io.BytesIO()
+            Image.new("RGB", (40, 30), "red").save(buf, format="WEBP")
+            return 200, buf.getvalue()
+        return super().__call__(method, url, headers, body, timeout)
+
+
+def test_deck_view_shows_chosen_figures(ctx: PrepContext) -> None:
+    """참고 그림(P-37): 덱을 만들 때 골라 두고 화면에서 본다.
+    만든 사람만, 문장을 빼면 그림도 빠짐."""
+    ctx.runner.pool = pool(FigSatsat())
+    c = client(ctx, "kim")
+    did = make_deck(ctx, c)
+    d = c.get(f"/api/decks/{did}").json()
+    assert d["heading"].endswith("화재 감식 준비 자료") and d["heading"] != d["overview"]
+    figs = {s["key"]: s["figures"] for s in d["sections"] if s["figures"]}
+    assert len(figs) == 1
+    ((key, [fig]),) = figs.items()
+    eid = fig["id"]
+    assert fig["n"] and fig["page"] == 3 and fig["title"] == "화재감정 SOP"
+    r = c.get(f"/api/decks/{did}/figure/{eid}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert r.content.startswith(b"\x89PNG") and "no-store" in r.headers["cache-control"]
+    # 다른 사람·로그인 안 함·고르지 않은 근거·이상한 id
+    assert client(ctx, "lee").get(f"/api/decks/{did}/figure/{eid}").status_code == 404
+    assert client(ctx).get(f"/api/decks/{did}/figure/{eid}").status_code == 401
+    assert c.get(f"/api/decks/{did}/figure/E999").status_code == 404
+    assert c.get(f"/api/decks/{did}/figure/x1").status_code == 404
+    # 그 근거를 쓴 문장을 빼면 그림도 화면에서 빠진다
+    sec = next(s for s in d["sections"] if s["key"] == key)
+    gone = [x["id"] for x in sec["sentences"] if eid in x["evidence"]]
+    r = c.post(f"/api/decks/{did}/edit", json={"section": key, "remove": gone}, headers=H)
+    assert r.status_code == 200, r.text
+    d = c.get(f"/api/decks/{did}").json()
+    assert not any(s["figures"] for s in d["sections"])
+    assert c.get(f"/api/decks/{did}/figure/{eid}").status_code == 404

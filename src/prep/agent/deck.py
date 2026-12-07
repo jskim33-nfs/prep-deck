@@ -193,6 +193,11 @@ class Deck:
     removed: dict[str, list[str]] = field(default_factory=dict)  # 섹션 → 뺀 문장 글
     order: dict[str, list[str]] = field(default_factory=dict)  # 섹션 → 사용자가 정한 순서
     removed_sentences: list[Sentence] = field(default_factory=list)  # 되돌리기용
+    # 참고 그림(P-37): 근거 확인 단계에서 한 번 골라 둔다 — 화면과 내보내기가 같은 그림.
+    # None = 아직 안 고름(이전 덱 → 내보낼 때 고름).
+    # 그림 바이트는 저장하지 않는다(샅샅에서 그때그때)
+    figures: dict[str, list[str]] | None = None  # 섹션 → 근거 id
+    figure_images: dict[str, str] = field(default_factory=dict)  # 근거 id → 샅샅 그림 경로
 
     def question(self, qid: str) -> Question | None:
         return next((q for q in self.questions if q.id == qid), None)
@@ -206,6 +211,16 @@ class Deck:
     @property
     def all_sentences(self) -> list[Sentence]:
         return [x for s in self.sections for x in s.sentences]
+
+    def shown_figures(self) -> dict[str, list[str]]:
+        """골라 둔 그림 중 지금도 그 섹션 문장이 쓰는 근거만 (문장을 빼면 그 그림도 빠짐)."""
+        out: dict[str, list[str]] = {}
+        for s in self.sections:
+            used = {e for x in s.sentences for e in x.evidence_ids}
+            keep = [e for e in (self.figures or {}).get(s.key, []) if e in used]
+            if keep:
+                out[s.key] = keep
+        return out
 
     def used_evidence(self) -> list[Evidence]:
         """출처 목록: 덱 문장이 실제로 쓴 근거만, 번호 순."""

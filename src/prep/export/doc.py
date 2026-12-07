@@ -23,7 +23,7 @@ from typing import Literal
 
 from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, filtered_note, summary_source
 from prep.agent.external import visible_external
-from prep.export.material import PageInfo, pick_figures, sentence_excerpt
+from prep.export.material import PageInfo, deck_heading, pick_figures, sentence_excerpt
 from prep.sources import CATALOG
 from prep.sources.news_filter import age_label, live_age_note
 from prep.templates import QA_KEY, Template
@@ -136,12 +136,18 @@ def build_export(
     """pages: 근거 id → 쪽 글·그림 설명(원문 발췌·그림 고르기용) · figures: 근거 id → png
     (pick_figures 중 받은 것). 없으면 발췌·그림 없이."""
     pages, figures = pages or {}, figures or {}
-    fig_of = pick_figures(deck, pages, set(figures))  # 받아 온(주제 판정 통과) 그림으로만
+    if deck.figures is not None:  # 덱을 만들 때 골라 둔 그림(P-37) 중 받아 온 것
+        fig_of = {k: [e for e in v if e in figures] for k, v in deck.shown_figures().items()}
+    else:  # 이전 덱: 받아 온(주제 판정 통과) 그림으로만 다시 고름
+        fig_of = pick_figures(deck, pages, set(figures))
     fig_no = 1
     b: list[Block] = []
-    b.append(Block("title", deck.overview))
+    title = deck_heading(deck, t)  # 개요 문장 대신 짧은 제목 (P-37)
+    b.append(Block("title", title))
     made = kst(created_at)
     b.append(Block("meta", f"{deck.title} · 작성 {made}" if made else deck.title))
+    if title != deck.overview:
+        b.append(Block("meta", f"개요: {deck.overview}"))
     b.append(Block("meta", "PREP 자동 작성 — 모든 문장의 근거는 문서 끝 미주에 있습니다. "
                    "원인·책임 판단이 아닌 회의 준비 자료입니다."))  # fmt: skip
     if deck.slots:
@@ -220,7 +226,7 @@ def build_export(
     else:
         b.append(Block("plain", "본문에 쓴 근거가 없습니다."))
     _shorten_repeats(b)
-    return ExportDoc(deck.overview, b)
+    return ExportDoc(title, b)
 
 
 def _live(deck: Deck, t: Template | None) -> list[Block]:
@@ -257,6 +263,9 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
         who = " · ".join(filter(None, [src.label, meta]))
         note = f"{who}, {when}, {x.url}"
         if x.source == "naver_news":  # 약관: 제목·원문 링크만 (P-09)
+            # 주는 짧게: '네이버 뉴스, 게시일, 링크' (수집 시각은 위 '보낸 때'에 있음, P-37)
+            day = kst(x.published_at)[:12].rstrip()
+            note = ", ".join(filter(None, ["네이버 뉴스", f"{day}." if day else "", x.url]))
             out.append(Block("sub", head, [note]))
             continue
         out.append(Block("sub", head, [note]))

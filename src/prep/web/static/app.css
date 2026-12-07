@@ -133,6 +133,14 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .doc-kind { font-family: var(--ui); font-size: 12px; font-weight: 700; color: #fff; background: var(--top); display: inline-block; border-radius: var(--r-sm); padding: 2px 8px; margin: 0 0 8px; }
 .doc-title { font-family: var(--ui); font-size: 23px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.35; margin: 0; }
 .doc-meta { font-family: var(--ui); font-size: 12.5px; color: var(--muted); margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.doc-overview { font-family: var(--ui); font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.6; }
+.doc-overview b { font-weight: 700; color: var(--ink); margin-right: 6px; }
+/* 참고 그림 (P-37): 두 장씩 나란히, 근거 쪽 그대로 */
+.figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 16px 0 6px; }
+.fig { margin: 0; border: 1px solid var(--line-soft); border-radius: var(--r-sm); padding: 8px; background: var(--surface); break-inside: avoid; }
+.fig img { display: block; width: 100%; height: 330px; object-fit: contain; background: var(--desk); border-radius: 2px; }
+.fig figcaption { font-family: var(--ui); font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 6px; }
+@media (max-width: 640px) { .figs { grid-template-columns: 1fr; } }
 .slots { font-family: var(--ui); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
 .slots li { background: var(--surface); border: 1px solid var(--line); color: var(--ink); border-radius: var(--r-sm); padding: 2px 8px; }
 .slots b { font-weight: 400; color: var(--muted); margin-right: 4px; }

@@ -310,11 +310,9 @@ def judge_figures(
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
-def export_name(deck: Deck, t: Template | None, created_at: str = "") -> str:
-    """확장자 없는 파일 이름. 틀 file_name을 공개 칸으로 채우고(빈 칸은 빠짐) 날짜(YYMMDD)를
-    붙인다."""
+def _fill_public(pattern: str, deck: Deck, t: Template | None) -> str:
+    """틀 글을 공개 칸으로 채운다(빈 칸은 빠지고 겹친 낱말은 한 번). 채운 칸이 없으면 ""."""
     words: list[str] = []
-    pattern = t.file_name if t is not None else ""
     public = set(t.public_slot_keys) if t is not None else set()
     filled = 0
     for literal, field, _, _ in string.Formatter().parse(pattern):
@@ -322,7 +320,20 @@ def export_name(deck: Deck, t: Template | None, created_at: str = "") -> str:
         if field and field in public and deck.slots.get(field):
             words += deck.slots[field].split()
             filled += 1
-    name = " ".join(dict.fromkeys(words)) if filled else (deck.title or "회의자료")
+    return " ".join(dict.fromkeys(words)) if filled else ""
+
+
+def deck_heading(deck: Deck, t: Template | None) -> str:
+    """자료 제목 (P-37): 틀 heading을 공개 칸으로 — '아파트 주방 김치냉장고 화재 감식 준비 자료'.
+    틀에 없거나 채울 칸이 없으면 개요 문장 그대로."""
+    made = _fill_public(t.heading, deck, t) if t is not None and t.heading else ""
+    return made or deck.overview
+
+
+def export_name(deck: Deck, t: Template | None, created_at: str = "") -> str:
+    """확장자 없는 파일 이름. 틀 file_name을 공개 칸으로 채우고(빈 칸은 빠짐) 날짜(YYMMDD)를
+    붙인다."""
+    name = _fill_public(t.file_name if t is not None else "", deck, t) or deck.title or "회의자료"
     name = _BAD_NAME.sub("", name).strip()[:40].strip() or "회의자료"
     try:
         stamp = datetime.fromisoformat(created_at).astimezone(KST).strftime("%y%m%d")
