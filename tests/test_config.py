@@ -101,3 +101,17 @@ def test_secrets_not_tracked_by_git() -> None:
     probe = ["git", "check-ignore", "-q", ".env", "data/x", "eval/scenarios.jsonl"]
     for path in probe[3:]:
         assert subprocess.run([*probe[:3], path], cwd=REPO_ROOT).returncode == 0, path
+
+
+def test_satsat_off_drops_server(tmp_path: Path) -> None:
+    """PREP_SATSAT_OFF에 넣은 서버는 연결 목록에서 빠진다 (부르면 '설정에 없는 서버')."""
+    s = load_settings(
+        {
+            "PREP_DATA_DIR": str(tmp_path),
+            "PREP_SATSAT": "fire=http://127.0.0.1:8000;admin=http://127.0.0.1:8001",
+            "PREP_SATSAT_OFF": " fire ",
+        }
+    )
+    assert [x.name for x in s.satsat] == ["admin"] and s.satsat_off == ("fire",)
+    with pytest.raises(ConfigError):
+        load_settings({"PREP_DATA_DIR": str(tmp_path), "PREP_SATSAT_OFF": "Fire!"})

@@ -64,6 +64,9 @@ class Settings:
     port: int = DEFAULT_PORT
     retention_days: int = 30
     templates_dir: Path = field(default=REPO_ROOT / "templates")
+    # 끈 샅샅 서버 (예: 공개 주소에서 화재 자료를 막을 때 'fire'). 그 서버는 부르지 않고,
+    # 그 서버를 쓰는 틀은 화면·새 덱·지난 덱 열람에서 모두 빠진다.
+    satsat_off: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         data_dir = self.data_dir.resolve()
@@ -79,6 +82,13 @@ class Settings:
         for src in self.external_sources:
             if not _NAME_RE.match(src):
                 raise ConfigError("외부 자료 출처 이름이 올바르지 않습니다.")
+        for name in self.satsat_off:
+            if not _NAME_RE.match(name):
+                raise ConfigError("PREP_SATSAT_OFF의 서버 이름이 올바르지 않습니다.")
+        # 끈 서버는 연결 목록에서 아예 뺀다 (부르면 '설정에 없는 서버'로 실패)
+        object.__setattr__(
+            self, "satsat", tuple(s for s in self.satsat if s.name not in self.satsat_off)
+        )
         if not 1024 <= self.port <= 65535:
             raise ConfigError("포트는 1024~65535입니다.")
         if self.retention_days < 1:
@@ -154,4 +164,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         port=port,
         retention_days=retention,
+        satsat_off=tuple(s.strip() for s in env.get("PREP_SATSAT_OFF", "").split(",") if s.strip()),
     )

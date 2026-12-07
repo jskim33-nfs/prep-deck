@@ -45,7 +45,7 @@ from prep.agent.edit import REBUILD, EditError, edit_section, editable
 from prep.agent.external import visible_external
 from prep.agent.pipeline import Job, new_job
 from prep.client.satsat import SatsatError, SatsatPool
-from prep.config import Settings, load_settings
+from prep.config import ConfigError, Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
 from prep.export.doc import build_export
 from prep.export.figures import fetch_material, figure_png
@@ -57,7 +57,7 @@ from prep.sources.live import ExternalSources
 from prep.sources.local import LocalExternal
 from prep.sources.news_filter import age_label, live_age_note
 from prep.store import open_store
-from prep.templates import QA_KEY, Template, load_templates
+from prep.templates import QA_KEY, Template, load_templates, missing_servers
 from prep.web.runner import DeckRunner
 
 log = logging.getLogger(__name__)
@@ -393,6 +393,18 @@ def create_app(ctx: PrepContext) -> FastAPI:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
         return deck_id
 
+    def get_job(deck_id: str, user: str) -> Job | None:
+        """만든 사람의 덱. 꺼진 틀(PREP_SATSAT_OFF)의 덱은 없는 것으로 — 지난 덱도 열 수 없게."""
+        job = ctx.store.get(own_deck_id(deck_id), user)
+        if job is None or job.deck.template not in ctx.templates:
+            return None
+        return job
+
+    def require_open(deck_id: str, user: str) -> None:
+        """덱 내용을 읽지 않는 경로(다듬기·진행 표시)도 꺼진 틀이면 404."""
+        if get_job(deck_id, user) is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+
     # ───────── 화면 ─────────
 
     @app.get("/login", include_in_schema=False)
@@ -470,12 +482,12 @@ def create_app(ctx: PrepContext) -> FastAPI:
     def api_deck_list(request: Request) -> dict:
         limit(request, "deck_read")
         items = ctx.store.list(user_of(request))
-        return {"decks": [d.__dict__ for d in items]}
+        return {"decks": [d.__dict__ for d in items if d.template in ctx.templates]}
 
     @app.get("/api/decks/{deck_id}")
     def api_deck(deck_id: str, request: Request) -> dict:
         limit(request, "deck_read")
-        job = ctx.store.get(own_deck_id(deck_id), user_of(request))
+        job = get_job(deck_id, user_of(request))
         meta = ctx.store.info(deck_id, user_of(request))
         if job is None or meta is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
@@ -490,7 +502,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         """질문 답 (또는 모두 기본값으로). 덱은 일꾼이 영향받은 섹션만 다시 만든다."""
         limit(request, "deck_answer")
         user = user_of(request)
-        job = ctx.store.get(own_deck_id(deck_id), user)
+        job = get_job(deck_id, user)
         if job is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
         answers = {k: v[:200] for k, v in body.answers.items() if QID_RE.match(k)}
@@ -514,6 +526,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         ids = [*body.remove, *(body.order or [])]
         if not SECTION_RE.match(body.section) or not all(SENT_RE.match(i) for i in ids):
             raise HTTPException(400, "잘못된 요청입니다.")
+        require_open(deck_id, user)
 
         def change(job: Job) -> None:
             edit_section(job.deck, ctx.templates.get(job.deck.template), body.section,
@@ -535,7 +548,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         """섹션 하나만 다시 만들기 — 일꾼이 그 섹션의 계획·조사부터 다시."""
         limit(request, "deck_answer")
         user = user_of(request)
-        job = ctx.store.get(own_deck_id(deck_id), user)
+        job = get_job(deck_id, user)
         meta = ctx.store.info(deck_id, user)
         if job is None or meta is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
@@ -555,7 +568,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
         user = user_of(request)
         if not EID_RE.match(eid):
             raise HTTPException(404, "그림이 없습니다.")
-        job = ctx.store.get(own_deck_id(deck_id), user)
+        job = get_job(deck_id, user)
         if job is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
         try:
@@ -574,7 +587,7 @@ def create_app(ctx: PrepContext) -> FastAPI:
             raise HTTPException(404, "없는 형식입니다.")
         limit(request, "deck_export")
         user = user_of(request)
-        job = ctx.store.get(own_deck_id(deck_id), user)
+        job = get_job(deck_id, user)
         meta = ctx.store.info(deck_id, user)
         if job is None or meta is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
@@ -612,7 +625,8 @@ def create_app(ctx: PrepContext) -> FastAPI:
     def api_deck_events(deck_id: str, request: Request) -> StreamingResponse:
         """진행 상황 (Server-Sent Events). 단계·섹션 제목·숫자만."""
         user = user_of(request)
-        status = ctx.store.status(own_deck_id(deck_id), user)
+        require_open(deck_id, user)
+        status = ctx.store.status(deck_id, user)
         if status is None:
             raise HTTPException(404, "자료를 찾을 수 없습니다.")
 
@@ -648,9 +662,23 @@ def create_app(ctx: PrepContext) -> FastAPI:
 # ───────── 실행 ─────────
 
 
+def active_templates(settings: Settings) -> dict[str, Template]:
+    """쓸 덱 틀. 끈 샅샅 서버(PREP_SATSAT_OFF)를 쓰는 틀은 뺀다 → 목록·새 덱·지난 덱 열람이
+    모두 막힌다(공개 주소에서 화재 자료를 막을 때)."""
+    off = set(settings.satsat_off)
+    templates = {
+        k: t
+        for k, t in load_templates(settings.templates_dir).items()
+        if not off & set(missing_servers(t, ()))
+    }
+    if not templates:
+        raise ConfigError("PREP_SATSAT_OFF로 모든 덱 틀이 꺼졌습니다.")
+    return templates
+
+
 def build_context(settings: Settings, storage: Storage | None = None) -> PrepContext:
     storage = storage or open_store(settings)
-    templates = load_templates(settings.templates_dir)
+    templates = active_templates(settings)
     store = DeckStore(storage, retention_days=settings.retention_days)
     pool = SatsatPool.from_settings(settings)
 

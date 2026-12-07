@@ -15,7 +15,7 @@ from satsat.store.storage import Storage
 from prep.config import REPO_ROOT, Settings
 from prep.deckstore import DeckStore
 from prep.templates import load_templates
-from prep.web.app import PrepContext, create_app
+from prep.web.app import PrepContext, active_templates, create_app
 from prep.web.runner import DeckRunner
 from test_deck_flow import OV, FakeSatsat, RuleModel, pool
 
@@ -323,3 +323,27 @@ def test_deck_view_shows_chosen_figures(ctx: PrepContext) -> None:
     d = c.get(f"/api/decks/{did}").json()
     assert not any(s["figures"] for s in d["sections"])
     assert c.get(f"/api/decks/{did}/figure/{eid}").status_code == 404
+
+
+def test_satsat_off_hides_fire_template_and_old_decks(ctx: PrepContext, tmp_path: Path) -> None:
+    """PREP_SATSAT_OFF=fire (공개 주소에서 화재 자료 막기): 화재 틀은 목록·새 덱에서 빠지고,
+    이미 만든 화재 덱도 보기·진행·내려받기·그림·답·다듬기·다시 만들기가 모두 404."""
+    c = client(ctx, "kim")
+    did = make_deck(ctx, c)
+    off = Settings(data_dir=tmp_path / "data", satsat_off=("fire",))
+    ctx.templates = active_templates(off)
+    c = client(ctx, "kim")
+    assert [t["name"] for t in c.get("/api/me").json()["templates"]] == ["disaster-meeting"]
+    assert did not in {d["id"] for d in c.get("/api/decks").json()["decks"]}
+    r = c.post("/api/decks", json={"template": "fire-briefing", "overview": OV}, headers=H)
+    assert r.status_code == 400
+    for path in (f"/api/decks/{did}", f"/api/decks/{did}/events",
+                 f"/api/decks/{did}/export/hwpx", f"/api/decks/{did}/figure/E1"):  # fmt: skip
+        assert c.get(path).status_code == 404, path
+    posts = {"answers": {"all_default": True}, "edit": {"section": "summary", "remove": []},
+             "rebuild": {"section": "summary"}}  # fmt: skip
+    for name, body in posts.items():
+        assert c.post(f"/api/decks/{did}/{name}", json=body, headers=H).status_code == 404, name
+    # 지운 것은 아님 — 설정을 되돌리면 다시 열린다
+    ctx.templates = load_templates(REPO_ROOT / "templates")
+    assert client(ctx, "kim").get(f"/api/decks/{did}").status_code == 200
