@@ -8,6 +8,8 @@
   1유형이 아니면 본문(부제)을 비우고 제목·링크만.
 - safety_sms: 행정안전부 긴급재난문자(안전데이터포털), 오늘·어제. 4유형 → 본문 그대로만.
   실종자 문자는 개인정보라 받지 않는다. 덱에는 수신 지역과 재난 종류가 맞는 것만.
+- safety_recall: 제품안전정보센터 국내 리콜 전체 목록, 하루 한 번. 덱에는 제품(·모델·제조사)이
+  맞는 것만 (P-40).
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ SMS_URL = "https://www.safetydata.go.kr/V2/api/DSSP-IF-00247"
 SMS_PAGE = "https://www.safetydata.go.kr/disaster-data/view?dataSn=228"  # 문자마다 주소는 없음
 SMS_ROWS = 100
 SMS_MAX_PAGES = 5  # 하루 500건까지 (재난이 몰린 날 대비)
+RECALL_URL = "https://www.safetykorea.kr/openapi/api/recall/recallList.json"
+RECALL_PAGE = "https://www.safetykorea.kr/recall/ajax/recallBoard"  # 리콜마다 공개 쪽
 MATCH_HOURS = 72  # 덱에 넣는 것은 최근 사흘 것만
 MATCH_LIMIT = 5
 
@@ -187,7 +191,76 @@ def fetch_sms(http: ExternalHttp, key: str, now: datetime) -> list[Collected]:
     return out
 
 
-FETCHERS = {"kma_warning": fetch_kma, "policy_news": fetch_policy_news, "safety_sms": fetch_sms}
+def norm(text: str) -> str:
+    """맞추기용: 소문자, 띄어쓰기·하이픈·괄호 없이 ('RF-60 A' → 'rf60a')."""
+    return re.sub(r"[\s\-_()/\[\]·.,]+", "", text).lower()
+
+
+_RECALL_TEXT = (("제품 결함", "harmDscr"), ("위해 정보", "accidentCaseDscr"),
+                ("소비자 행동요령", "publishActionDscr"))  # fmt: skip
+
+
+def fetch_recall(http: ExternalHttp, key: str, now: datetime) -> list[Collected]:
+    """제품안전정보센터(SafetyKorea) 국내 리콜 전체 목록 — 키(머리글 AuthKey)만 보내고 검색어 없음.
+    덱은 받아 둔 목록에서 제품·모델·제조사 칸으로 고른다(제품명이 밖으로 나가지 않음)."""
+    q = urlencode({"conditionKey": "all", "conditionValue": "all"})
+    body = http.get("safety_recall", f"{RECALL_URL}?{q}", headers={"AuthKey": key})
+    try:
+        data = json.loads(body.decode("utf-8"))
+        code = str(data["resultCode"])
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
+        raise ExternalError("http") from e
+    if code == "2004":  # 자료 없음
+        return []
+    rows = data.get("resultData")
+    if code != "2000" or not isinstance(rows, list):
+        raise ExternalError("http")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        uid = str(r.get("recallUid") or "").strip()
+        product = " ".join(str(r.get("recallProductName") or "").split())
+        day = str(r.get("publishDate") or "")
+        if not uid.isdigit() or not product or not re.fullmatch(r"\d{8}", day):
+            continue
+        f = {k: " ".join(str(r.get(k) or "").split()) for k in (
+            "recallBrandName", "recallModelName", "recallTypeName", "makerName",
+            "recallCmpnyName", "productItemName", "categoryName")}  # fmt: skip
+        title = "[리콜] " + " · ".join(filter(None, [product, f["recallBrandName"],
+                                                    f["recallModelName"][:60]]))  # fmt: skip
+        parts = [f"리콜 종류: {f['recallTypeName']}" if f["recallTypeName"] else "",
+                 f"모델: {f['recallModelName']}" if f["recallModelName"] else ""]  # fmt: skip
+        for label, k in _RECALL_TEXT:
+            v = str(r.get(k) or "").strip()
+            if v and v != "없음":
+                parts.append(f"{label}: {v}")
+        maker = f["makerName"] or f["recallCmpnyName"]
+        match = "\n".join([
+            norm(" ".join([product, f["productItemName"], f["categoryName"]])),
+            norm(f["recallModelName"]),
+            norm(" ".join([f["recallBrandName"], f["makerName"], f["recallCmpnyName"]])),
+        ])  # fmt: skip
+        pub = datetime.strptime(day, "%Y%m%d").replace(tzinfo=KST)
+        out.append(Collected(
+            "safety_recall", uid, title, f"{RECALL_PAGE}?recallUid={uid}",
+            "\n".join(p for p in parts if p), pub.isoformat(), match_text=match, meta=maker,
+        ))  # fmt: skip
+    return out
+
+
+def recall_matches(item: Collected, names: list[str], product: list[str]) -> bool:
+    """제품군이 맞고, 제조사·모델 낱말이 있으면 그중 하나가 모델·상표·제조사에 든 리콜."""
+    lines = (item.match_text.split("\n") + ["", "", ""])[:3]
+    if not any(p in lines[0] for p in product):
+        return False
+    return not names or any(n in lines[1] or n in lines[2] for n in names)
+
+
+FETCHERS = {"kma_warning": fetch_kma, "policy_news": fetch_policy_news, "safety_sms": fetch_sms,
+            "safety_recall": fetch_recall}  # fmt: skip
+# 하루 한 번이면 되는 출처 (30분 주기 수집에서 이 시간보다 최근에 받았으면 건너뜀)
+MIN_HOURS = {"safety_recall": 20}
 
 
 # ───────── 덱 맞추기 (밖으로 나가지 않음) ─────────
@@ -215,6 +288,15 @@ def match_words(source: str, slots: Mapping[str, str]) -> tuple[list[str], list[
         if not region:
             return None  # 지역 없이 고르면 전국 특보가 다 걸린다
         return region, list(kinds)
+    if source == "safety_recall":
+        # (모델·제조사 낱말, 제품 낱말) — 모두 맞추기용으로 줄인 꼴. 제품이 없으면 고르지 않음
+        product = norm(scrub_public(slots.get("product", "") or ""))
+        if len(product) < 2:
+            return None
+        # 제조사·모델 칸은 낱말마다 (연식 같은 숫자뿐인 낱말·'년식'은 뺌)
+        words = " ".join(scrub_public(slots.get(k, "") or "") for k in ("model", "maker")).split()
+        names = [norm(w) for w in words if not re.fullmatch(r"\d+(년식|년형|년)?", w)]
+        return list(dict.fromkeys(w for w in names if len(w) >= 2)), [product]
     if source == "safety_sms":
         # 수신 지역 + 재난 종류가 맞는 문자만 (종류가 없으면 그 지역의 모든 안내가 걸린다)
         topic = [kind, *next((v for k, v in KMA_KINDS.items() if k in kind), ())] if kind else []

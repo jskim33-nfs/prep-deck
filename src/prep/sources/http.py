@@ -22,9 +22,12 @@ HOSTS: dict[str, str] = {
     "kma_warning": "apis.data.go.kr",
     "policy_news": "apis.data.go.kr",
     "safety_sms": "www.safetydata.go.kr",
+    "safety_recall": "www.safetykorea.kr",
 }
 MAX_BYTES = 2_000_000
+SOURCE_MAX_BYTES = {"safety_recall": 12_000_000}  # 리콜 전체 목록 한 번에 (2026-12 약 6MB)
 TIMEOUT = 10.0
+SOURCE_TIMEOUT = {"safety_recall": 60.0}
 
 # (url, headers, timeout) → (상태 코드, 본문)
 Transport = Callable[[str, Mapping[str, str], float], tuple[int, bytes]]
@@ -50,7 +53,7 @@ def urllib_transport(url: str, headers: Mapping[str, str], timeout: float) -> tu
     req = urllib.request.Request(url, headers=dict(headers), method="GET")
     try:
         with _OPENER.open(req, timeout=timeout) as r:
-            body = r.read(MAX_BYTES + 1)
+            body = r.read(max(MAX_BYTES, *SOURCE_MAX_BYTES.values()) + 1)
             return r.status, body
     except urllib.error.HTTPError as e:
         return e.code, b""
@@ -75,9 +78,9 @@ class ExternalHttp:
         ):
             log.warning("외부 요청 거부 (%s)", source if source in HOSTS else "?")
             raise ExternalError("blocked")
-        status, body = self._transport(url, headers or {}, TIMEOUT)
+        status, body = self._transport(url, headers or {}, SOURCE_TIMEOUT.get(source, TIMEOUT))
         log.info("외부 %s 상태 %d 바이트 %d", source, status, len(body))
-        if len(body) > MAX_BYTES:
+        if len(body) > SOURCE_MAX_BYTES.get(source, MAX_BYTES):
             raise ExternalError("too_large")
         if status != 200:
             raise ExternalError("http")

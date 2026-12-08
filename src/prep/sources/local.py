@@ -89,14 +89,18 @@ class LocalExternal:
         """새로 들어온 건수 (이미 있는 것은 그대로)."""
         now = self.now()
         with self._lock:
-            before = self._conn.total_changes
+            count = "SELECT COUNT(*) FROM external_items"
+            before = self._conn.execute(count).fetchone()[0]
+            # 이미 있으면 보관 기한만 늘린다 — 출처에 아직 있는 자료(리콜 목록 등)가
+            # 덱 보관 기간이 지났다고 지워지지 않게. 출처에서 빠진 자료는 기한이 지나면 지워진다
             self._conn.executemany(
-                "INSERT OR IGNORE INTO external_items VALUES (?,?,?,?,?,?)",
+                "INSERT INTO external_items VALUES (?,?,?,?,?,?) ON CONFLICT(source, key) "
+                "DO UPDATE SET expires_at=excluded.expires_at",
                 [(x.source, x.key, _pub(x, now), _iso(now), _iso(now + self._retention),
                   json.dumps(asdict(x), ensure_ascii=False)) for x in items],
             )  # fmt: skip
             self._conn.commit()
-            return self._conn.total_changes - before
+            return self._conn.execute(count).fetchone()[0] - before
 
     def mark_run(self, source: str, status: str, count: int) -> None:
         with self._lock:
@@ -112,13 +116,13 @@ class LocalExternal:
             ).fetchone()
         return (row[0], row[1]) if row else None
 
-    def recent(self, source: str, since: datetime) -> list[tuple[Collected, str]]:
+    def recent(self, source: str, since: datetime, limit: int = 500) -> list[tuple[Collected, str]]:
         """since 뒤에 게시된 자료, 최신 순. (자료, 받은 시각)."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT data, fetched_at FROM external_items WHERE source=? AND published_at>=? "
-                "ORDER BY published_at DESC LIMIT 500",
-                (source, _iso(since)),
+                "ORDER BY published_at DESC LIMIT ?",
+                (source, _iso(since), limit),
             ).fetchall()
         return [(Collected(**json.loads(d)), f) for d, f in rows]
 

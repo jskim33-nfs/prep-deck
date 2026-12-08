@@ -156,5 +156,5 @@ def test_view_and_export_show_question_then_answers() -> None:
     heads = [b.text for b in doc.blocks if b.kind == "heading"]
     assert (
         heads.index(next(h for h in heads if "예상 질문과 답" in h))
-        == heads.index(next(h for h in heads if "실시간" in h)) + 1
+        == heads.index(next(h for h in heads if "외부 공개 자료" in h)) + 1
     )

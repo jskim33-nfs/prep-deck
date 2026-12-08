@@ -289,7 +289,11 @@ def test_web_consent_card_audit_and_live_view(tmp_path: Path) -> None:
 
     d = c.get(f"/api/decks/{did}").json()
     q = next(q for q in d["questions"] if q["kind"] == "외부")
-    assert q["status"] == "open" and q["default"] == "no" and q["section"] == "실시간 상황(외부)"
+    assert (
+        q["status"] == "open"
+        and q["default"] == "no"
+        and q["section"] == "외부 공개 자료(리콜·뉴스)"
+    )
     assert d["live"]["queries"][0]["status"] == "pending" and d["live"]["items"] == []
     assert web.calls == []
 

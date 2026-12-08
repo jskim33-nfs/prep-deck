@@ -51,6 +51,7 @@ class ExternalKeys:
 
     data_go_kr: str = field(default="", repr=False)
     safetydata: str = field(default="", repr=False)
+    safetykorea: str = field(default="", repr=False)  # 제품안전정보센터 리콜 (머리글 AuthKey)
     naver_id: str = field(default="", repr=False)
     naver_secret: str = field(default="", repr=False)
 
@@ -164,6 +165,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         external_keys=ExternalKeys(
             data_go_kr=env.get("PREP_DATA_GO_KR_KEY", "").strip(),
             safetydata=env.get("PREP_SAFETYDATA_KEY", "").strip(),
+            safetykorea=env.get("PREP_SAFETYKOREA_KEY", "").strip(),
             naver_id=env.get("PREP_NAVER_CLIENT_ID", "").strip(),
             naver_secret=env.get("PREP_NAVER_CLIENT_SECRET", "").strip(),
         ),

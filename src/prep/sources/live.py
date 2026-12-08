@@ -20,9 +20,11 @@ from prep.sources.collect import (
     FETCHERS,
     MATCH_HOURS,
     MATCH_LIMIT,
+    MIN_HOURS,
     match_words,
     matched_units,
     matches,
+    recall_matches,
 )
 from prep.sources.http import ExternalError, ExternalHttp, Transport
 from prep.sources.local import LocalExternal
@@ -32,6 +34,8 @@ from prep.templates import Template
 log = logging.getLogger(__name__)
 
 QUERY_SOURCES = ("naver_news",)
+RECALL_SINCE = datetime(2000, 1, 1, tzinfo=UTC)
+RECALL_SCAN = 20_000  # 리콜 전체 목록 (2026-12 약 4,300건)
 COLLECT_SOURCES = tuple(FETCHERS)
 
 
@@ -57,6 +61,7 @@ class ExternalSources:
             "kma_warning": bool(keys.data_go_kr and local),
             "policy_news": bool(keys.data_go_kr and local),
             "safety_sms": bool(keys.safetydata and local),
+            "safety_recall": bool(keys.safetykorea and local),
         }
         self.allowed = tuple(s for s in allowlist if ready.get(s))
         self.http = ExternalHttp(self.allowed, transport)
@@ -89,10 +94,12 @@ class ExternalSources:
         out: dict[str, int] = {}
         if self.local is None:
             return out
+        keys = {"safety_sms": self.keys.safetydata, "safety_recall": self.keys.safetykorea}
         for src in self.collect_sources():
+            if src in MIN_HOURS and self._fresh(src, MIN_HOURS[src]):
+                continue  # 하루 한 번이면 되는 출처 (리콜 전체 목록)
             try:
-                key = self.keys.safetydata if src == "safety_sms" else self.keys.data_go_kr
-                items = FETCHERS[src](self.http, key, self.now())
+                items = FETCHERS[src](self.http, keys.get(src, self.keys.data_go_kr), self.now())
                 n = self.local.add(items)
                 self.local.mark_run(src, "ok", n)
                 out[src] = n
@@ -101,6 +108,16 @@ class ExternalSources:
                 out[src] = -1
             log.info("수집 %s 새 자료 %d", src, out[src])
         return out
+
+    def _fresh(self, source: str, hours: int) -> bool:
+        run = self.local.last_run(source) if self.local else None
+        if run is None or run[1] != "ok":
+            return False
+        try:
+            at = datetime.fromisoformat(run[0])
+        except ValueError:
+            return False
+        return self.now() - at < timedelta(hours=hours)
 
     def match(
         self, source: str, slots: Mapping[str, str], start_no: int = 1
@@ -112,15 +129,23 @@ class ExternalSources:
         if words is None:
             return None
         region, topic = words
-        since = self.now() - timedelta(hours=MATCH_HOURS)
-        picked = [(x, f) for x, f in self.local.recent(source, since) if matches(x, region, topic)]
+        if source == "safety_recall":  # 리콜은 기간 없이 (오래된 리콜도 그 제품이면 회의 재료)
+            rows = self.local.recent(source, RECALL_SINCE, limit=RECALL_SCAN)
+            picked = [(x, f) for x, f in rows if recall_matches(x, region, topic)]
+        else:
+            since = self.now() - timedelta(hours=MATCH_HOURS)
+            rows = self.local.recent(source, since)
+            picked = [(x, f) for x, f in rows if matches(x, region, topic)]
         items = []
         for i, (x, f) in enumerate(picked[:MATCH_LIMIT]):
-            # 기상특보: 고른 단위만 원문 그대로 발췌 (정책뉴스는 부제 그대로)
-            units = matched_units(x, region, topic)
-            text = "\n".join(units) if source == "kma_warning" else x.text
+            # 기상특보: 고른 단위만 원문 그대로 발췌 (그 밖은 받은 본문 그대로)
+            kma = source == "kma_warning"
+            text = "\n".join(matched_units(x, region, topic)) if kma else x.text
             items.append(ExternalItem(f"X{start_no + i}", source, "R3", x.title, x.url, text,
                                       x.published_at, f, "", x.meta))  # fmt: skip
         run = self.local.last_run(source)
-        label = " · ".join(filter(None, [" ".join(region[:1]), "·".join(topic)]))
+        if source == "safety_recall":
+            label = " · ".join(filter(None, ["·".join(topic), "·".join(region)]))
+        else:
+            label = " · ".join(filter(None, [" ".join(region[:1]), "·".join(topic)]))
         return label, items, run[0] if run else ""

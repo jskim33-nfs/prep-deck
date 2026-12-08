@@ -262,3 +262,86 @@ def test_safety_sms_match_words() -> None:
     # 종류나 지역이 없으면 고르지 않음 (그 지역 안내 전부·전국 문자가 걸리므로)
     assert match_words("safety_sms", {"disaster_kind": "", "region": "누리도 바다솔시"}) is None
     assert match_words("safety_sms", {"disaster_kind": "지진", "region": ""}) is None
+
+
+RECALL_KEYS = ExternalKeys(safetykorea="skr-z")
+RECALLS = {"resultCode": "2000", "resultMsg": "Success", "resultData": [
+    {"recallUid": "101", "recallProductName": "김치냉장고", "recallBrandName": "누리딤채",
+     "recallModelName": "ND-100, ND-200", "recallTypeName": "자발적리콜", "makerName": "누리가전",
+     "publishDate": "20241115", "harmDscr": f"릴레이 과열로 화재 위험 {MARK}",
+     "accidentCaseDscr": "없음", "publishActionDscr": "무상 점검·부품 교체"},
+    {"recallUid": "102", "recallProductName": "김치 냉장고", "recallBrandName": "다른상표",
+     "recallModelName": "OT-1", "recallTypeName": "명령에따른리콜", "makerName": "다른가전",
+     "publishDate": "20221001", "harmDscr": "전원 코드 결함"},
+    {"recallUid": "103", "recallProductName": "전기히터", "recallModelName": "EH-1",
+     "publishDate": "20261101", "harmDscr": "과열"},  # 제품이 다름
+    {"recallUid": "x", "recallProductName": "김치냉장고", "publishDate": "20240101"},  # 아이디 이상
+]}  # fmt: skip
+
+
+class FakeRecall:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def __call__(self, url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
+        self.calls.append((url, dict(headers)))
+        return 200, json.dumps(RECALLS, ensure_ascii=False).encode()
+
+
+def _recall_setup(tmp_path: Path) -> tuple[ExternalSources, LocalExternal, FakeRecall, dict]:
+    st = Storage(tmp_path / "d", InMemoryKeyProvider(), require_encrypted_workdir=False)
+    clock = {"now": NOW}
+    local = LocalExternal(st, retention_days=30, now=lambda: clock["now"])
+    web = FakeRecall()
+    src = ExternalSources(("safety_recall",), RECALL_KEYS, local=local, transport=web,
+                          now=lambda: clock["now"])  # fmt: skip
+    return src, local, web, clock
+
+
+def test_recall_collect_once_a_day_key_in_header_no_query(tmp_path: Path) -> None:
+    """리콜: 키는 머리글(AuthKey)로만, 주소에는 '전체' 조건뿐(제품명 없음), 하루 한 번."""
+    src, local, web, clock = _recall_setup(tmp_path)
+    assert src.collect_all() == {"safety_recall": 3}
+    url, headers = web.calls[0]
+    assert urllib.parse.urlsplit(url).netloc == "www.safetykorea.kr" and url.startswith("https://")
+    assert urllib.parse.parse_qs(urllib.parse.urlsplit(url).query) == {
+        "conditionKey": ["all"], "conditionValue": ["all"]}  # fmt: skip
+    assert headers == {"AuthKey": "skr-z"} and "skr-z" not in url
+    clock["now"] = NOW + timedelta(hours=1)
+    assert src.collect_all() == {} and len(web.calls) == 1  # 20시간 안에는 다시 받지 않음
+    clock["now"] = NOW + timedelta(hours=21)
+    assert src.collect_all() == {"safety_recall": 0} and len(web.calls) == 2
+    # 다시 받은 자료는 보관 기한이 늘어 30일 뒤에도 남는다 (출처에 아직 있으므로)
+    clock["now"] = NOW + timedelta(days=30, hours=1)
+    assert local.purge_expired() == 0
+    local.close()
+    raw = b"".join(p.read_bytes() for p in (tmp_path / "d").rglob("*") if p.is_file())
+    assert MARK.encode() not in raw
+
+
+def test_recall_matches_product_and_maker_locally(tmp_path: Path) -> None:
+    src, local, web, _ = _recall_setup(tmp_path)
+    src.collect_all()
+    before = len(web.calls)
+    got = src.match("safety_recall", {"product": "김치냉장고"})
+    assert got is not None and len(web.calls) == before  # 고를 때 외부 요청 없음
+    label, items, _ = got
+    assert [x.title for x in items] == [
+        "[리콜] 김치냉장고 · 누리딤채 · ND-100, ND-200",
+        "[리콜] 김치 냉장고 · 다른상표 · OT-1",
+    ]
+    assert items[0].url == "https://www.safetykorea.kr/recall/ajax/recallBoard?recallUid=101"
+    assert items[0].description == (
+        f"리콜 종류: 자발적리콜\n모델: ND-100, ND-200\n"
+        f"제품 결함: 릴레이 과열로 화재 위험 {MARK}\n"
+        "소비자 행동요령: 무상 점검·부품 교체"
+    )  # '없음'은 뺌
+    assert items[0].tier == "R3" and items[0].published_at.startswith("2024-11-15")
+    # 제조사를 알면 그 제조사만, 모델 낱말은 띄어쓰기·하이픈 무시, 연식은 무시
+    _, by_maker, _ = src.match("safety_recall", {"product": "김치냉장고", "maker": "딤채"})
+    assert len(by_maker) == 1 and "누리딤채" in by_maker[0].title
+    _, by_model, _ = src.match("safety_recall", {"product": "김치냉장고",
+                                                 "model": "nd 200 2023년식"})  # fmt: skip
+    assert len(by_model) == 1 and "ND-200" in by_model[0].title
+    assert src.match("safety_recall", {"product": ""}) is None  # 제품이 없으면 고르지 않음
+    local.close()

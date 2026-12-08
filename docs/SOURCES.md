@@ -42,6 +42,17 @@
 - PREP 구현(P-39): 30분마다 오늘·어제(`crtDt` 일 단위, 100건씩 5쪽까지) — 날짜·키만 보냄. 실종자 문자(개인정보)는 받지 않음. 덱에는 수신 지역(시군구)과 재난 종류가 맞는 것만 본문 그대로. 문자마다 원문 주소가 없어 링크는 안전데이터포털 자료 안내 쪽
 - 확인할 것 [미확인]: 일일 호출 한도 (30분마다 하루 약 100~500회)
 
+### 2.4 제품 리콜 — 국가기술표준원 제품안전정보센터(SafetyKorea) [확인 — 2026-12-08 실제 호출]
+- 출처: 설명서 「Open API 인터페이스 설계서 v2.1」(사용자 제공, 2026-10-16). 공공데이터포털 15116894는 이 서비스로 연결(LINK)될 뿐 키가 별개
+- 인증: 발급받은 서비스 ID를 **HTTP 머리글 `AuthKey`**로 (주소에 넣지 않음). 등록한 공인 IP에서만(아니면 결과코드 4001)
+- 호출: `GET https://www.safetykorea.kr/openapi/api/recall/recallList.json?conditionKey=…&conditionValue=…` — 설명서는 http로 적혀 있으나 **https도 됨 → https만 쓴다**(키가 평문으로 오가지 않게)
+  - `conditionKey`: all · barcodeNum · recallProductName · recallBrandName · recallModelName · certNum · publishDate(`YYYYMMDD`·`YYYYMM` 둘 다 됨). `all`은 `conditionValue=all`이어야 함(빈 값이면 4005)
+  - 설명서는 "최대 1,000줄"이라 하나 실제 `all`은 전체 4,330건(2012-03~2026-12, 약 5.8MB, 2초)
+  - 응답: `resultCode`(2000 성공·2004 자료 없음·4000 키·4001 IP·4005 변수·5000 서버), `resultMsg`, `resultData`[] — `recallUid`·`recallProductName`·`recallBrandName`·`recallModelName`(콤마 구분)·`recallTypeName`·`makerName`·`recallCmpnyName`·`productItemName`·`publishDate`(YYYYMMDD)·`harmDscr`(제품 결함)·`accidentCaseDscr`(위해 정보)·`publishActionDscr`(소비자 행동요령)·`recallFiles` 등
+- 리콜마다 공개 쪽: `https://www.safetykorea.kr/recall/ajax/recallBoard?recallUid=…`
+- 이용 조건: 공공데이터포털 표기 '이용허락범위 제한 없음'. 설명서 — 위해제품 식별·관리 목적, 운영에 지장을 주면 제한. 그래도 본문은 고치지 않고 그대로 보인다
+- PREP 구현(P-40): 하루 한 번 `all`로 전체 목록(검색어 없음) → 로컬 암호화 저장. 덱은 공개 칸(제품·제조사·모델)으로 로컬에서 고름 — 제품명이 밖으로 나가지 않는다
+
 ### 2.3 정책브리핑 보도자료 → 대체
 - **정책브리핑 RSS는 2026-07-01 중단** [확인] — https://m.korea.kr/etc/noticeView.do?newsId=132038885 "중단사유: 콘텐츠 저작권 등 권리 보호에 따른 제공방식 변경". 공지에 대체 API 안내 없음. 보도자료는 부처에서 연계로 자동 유입되는 자료라고 적혀 있음
 - 대체 후보 [확인]:
@@ -91,6 +102,7 @@
 |---|---|---|---|
 | 공공데이터포털 인증키 | https://www.data.go.kr 회원가입 → 아래 데이터 페이지에서 **[활용신청]**(신청해야 키가 생김) → 마이페이지 → 데이터 활용 → Open API → 활용신청 현황 → 상세보기 → 서비스정보의 일반 인증키(Decoding을 `.env`에) | 기상특보 https://www.data.go.kr/data/15000415/openapi.do · 정책뉴스 https://www.data.go.kr/data/15095335/openapi.do | `PREP_DATA_GO_KR_KEY` |
 | 안전데이터포털 인증키 | https://www.safetydata.go.kr (회원가입 → 오픈API 활용 신청) | 긴급재난문자 https://www.safetydata.go.kr/disaster-data/view?dataSn=228 | `PREP_SAFETYDATA_KEY` |
+| 제품안전정보센터(SafetyKorea) OpenAPI 인증키 | https://www.safetykorea.kr 에서 OpenAPI 신청 → 서비스 ID(인증키) 발급. **사용할 PC의 공인 IP를 함께 등록**(다른 IP면 4001) | 국내 리콜 목록 — 설명서 「Open API 인터페이스 설계서 v2.1」(2026-10-16) | `PREP_SAFETYKOREA_KEY` |
 | 네이버 클라우드 NAVER API HUB | 가입 https://www.ncloud.com → 콘솔 https://console.ncloud.com → NAVER API HUB 이용 신청 → Application 등록(검색 API) → 인증 정보 | 상품 안내 https://www.ncloud.com/product/applicationService/NAVERAPIHUB · 사용 가이드 https://guide.ncloud-docs.com/docs/apihub-overview | `PREP_NAVER_CLIENT_ID` · `PREP_NAVER_CLIENT_SECRET` |
 
 - 공공데이터포털은 활용 신청이 승인돼야 키가 보이고 동작한다(자동승인 / 심의승인 보통 2~3일). 키는 1인 1개라 여러 데이터에 같은 키를 쓴다.
@@ -104,6 +116,7 @@
 | `safety_sms` | 행안부 긴급재난문자 | 주기 수집 | R3 |
 | `policy_news` | 정책브리핑 정책뉴스 | 주기 수집 | R3 |
 | `naver_news` | 네이버 뉴스 검색 | 질의형 | R4 |
+| `safety_recall` | 제품안전정보센터 국내 리콜 | 주기 수집(하루 한 번 전체 목록) | R3 |
 
 ## 출처
 - 기상특보: https://www.data.go.kr/data/15000415/openapi.do · https://apihub.kma.go.kr/llms.txt
