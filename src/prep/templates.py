@@ -156,6 +156,8 @@ class Template:
     heading: str = ""
     # 예상 질문 틀 (`{칸}` 채움). 있으면 sections 끝에 '예상 질문과 답' 섹션이 붙는다
     qa: tuple[str, ...] = ()
+    # 화면에서 문장 속에 굵게 보일 낱말 (단계·특보 이름 등, prep.emphasis). 숫자·날짜는 규칙으로
+    emphasis: tuple[str, ...] = ()
     description: str = ""
     source_path: Path | None = field(default=None, compare=False)
 
@@ -300,6 +302,7 @@ def _build(raw: dict, fname: str) -> Template:
             file_name=str(raw.get("file_name", "")).strip(),
             heading=str(raw.get("heading", "")).strip(),
             qa=tuple(str(q) for q in raw.get("qa") or []),
+            emphasis=tuple(str(w).strip() for w in raw.get("emphasis") or [] if str(w).strip()),
             description=str(raw.get("description", "")),
         )
     except (AttributeError, TypeError, ValueError) as e:

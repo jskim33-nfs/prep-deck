@@ -29,6 +29,8 @@ external_sources: []             # kma_warning · safety_sms · policy_news · n
 # file_name: "{region} {product} 회의자료"  # 내려받는 파일 이름. public 칸만, 빈 칸은 빠짐
 # heading: "{region} {product} 회의 준비 자료"  # 자료 제목(화면·문서). 없으면 개요 문장. public 칸만
 # news_query: "{region} {product}"  # 질의형을 켜면 필요. public 칸만 쓸 수 있음
+# (선택) 덱 화면에서 문장 속에 굵게 보일 낱말. 숫자+단위·날짜·대응 단계·특보 이름은 규칙으로 굵게
+# emphasis: [대피명령]
 max_questions: 3
 # 예상 질문과 답(선택): 회의에서 나올 질문 1~3개. 있으면 실시간 구획 뒤에 공통 섹션으로 붙는다
 # qa:

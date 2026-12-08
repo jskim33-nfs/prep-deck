@@ -47,6 +47,7 @@ from prep.agent.pipeline import Job, new_job
 from prep.client.satsat import SatsatError, SatsatPool
 from prep.config import ConfigError, Settings, load_settings
 from prep.deckstore import DECK_ID_RE, DeckStore
+from prep.emphasis import SectionEmphasis
 from prep.export.doc import build_export
 from prep.export.figures import fetch_material, figure_png
 from prep.export.hwp import Exporter, ExportUnavailable
@@ -205,22 +206,32 @@ def deck_view(
     """화면에 필요한 것만 (샅샅 후보 문장·하위 질문 원문은 보내지 않음).
     connected: 이 틀에서 실제로 부를 수 있는 외부 출처 (설정 허용 목록·키)."""
 
-    def sent(x: Any) -> dict:
+    def sent(x: Any, emph: SectionEmphasis | None = None) -> dict:
         return {"id": x.id, "text": x.text, "evidence": x.evidence_ids, "kind": x.kind,
-                "tier": x.tier, "marked": x.marked}  # fmt: skip
+                "tier": x.tier, "marked": x.marked,
+                "strong": emph(x.text) if emph else []}  # fmt: skip
+
+    # 문장 속 핵심 굵게(화면만): 틀 낱말 + 개요의 공개 칸 값(섹션에서 처음 한 번)
+    terms = t.emphasis if t else ()
+    names = [deck.slots.get(k, "") for k in t.public_slot_keys] if t else []
+
+    def emphasis() -> SectionEmphasis:
+        return SectionEmphasis(terms, names)
 
     titles = {s.key: s.title for s in deck.sections}
     used = deck.used_evidence()
     num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
     figs = deck.shown_figures()
     sections = []
+    body_em = emphasis()  # 칸 값은 덱 본문 전체에서 처음 한 번만 굵게 (요약은 따로)
     for s in deck.sections:
         view = {
             # 참고 그림(P-37): 그림 자체는 /figure/{근거}로 따로 (샅샅에서 그때그때)
             "figures": [{"id": e, "n": num.get(e), "title": deck.evidence[e].title,
                          "page": deck.evidence[e].page_no} for e in figs.get(s.key, [])],
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
-            "sentences": [sent(x) for x in s.sentences],
+            "sentences": [sent(x, body_em) for x in s.sentences]
+            if s.key != QA_KEY else [sent(x) for x in s.sentences],
             "empty_text": no_data_reason(s, screen=True)
             if s.kind == "internal" and not s.sentences else "",
             "editable": editable(t, s.key),
@@ -291,7 +302,8 @@ def deck_view(
             {"label": t.slot(k).label if t else k, "value": v} for k, v in deck.slots.items() if v
         ],
         "summary": [
-            sent(by_id[i]) | {"from": summary_source(deck, by_id[i])}
+            sent(by_id[i], sum_em) | {"from": summary_source(deck, by_id[i])}
+            for sum_em in [emphasis()]
             for i in deck.summary
             if i in by_id
         ],  # 어느 섹션 문장인지 함께

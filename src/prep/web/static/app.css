@@ -170,6 +170,7 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .doc .item.quote::before { left: 10px; }
 /* AI 판독 자료(R2)에 기댄 문장: 점선 밑줄 + 꼬리표 */
 .doc .item.r2 .t { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
+.doc .item .t strong.key { font-weight: 700; color: var(--ink); } /* 문장 속 핵심(prep.emphasis) — 색은 그대로, 굵게만 */
 .tag { font-family: var(--ui); font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 0 5px; margin-left: 4px; white-space: nowrap; vertical-align: 2px; }
 .none { font-family: var(--ui); color: var(--muted); font-size: 14px; margin: 4px 0; }
 /* 다듬기: 문장 끝의 작은 단추 — 평소엔 흐리게, 문장에 올리거나 초점이 오면 또렷하게 */

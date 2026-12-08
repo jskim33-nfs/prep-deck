@@ -102,10 +102,25 @@ function chip(eid) {
   });
 }
 
+// 문장 속 핵심 굵게: 서버가 준 위치(prep.emphasis)만 <strong>으로 — 글자는 그대로, textContent로만
+function withStrong(text, spans) {
+  if (!spans || !spans.length) return text;
+  const out = [];
+  let at = 0;
+  for (const [a, b] of spans) {
+    if (a < at || b > text.length || a >= b) continue;
+    if (a > at) out.push(text.slice(at, a));
+    out.push(el("strong", { class: "key", text: text.slice(a, b) }));
+    at = b;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
 function sentence(x, tools = null) {
   const cls = ["item", x.kind === "quote" ? "quote" : "", x.tier === "R2" ? "r2" : ""].join(" ").trim();
   return el("li", { class: cls },
-    el("span", { class: "t", text: x.text }),
+    el("span", { class: "t" }, withStrong(x.text, x.strong)),
     x.marked ? el("span", { class: "tag", text: "AI 판독", title: "스캔 이미지에서 AI가 읽은 글자에 기댄 문장입니다. 원본으로 확인하세요." }) : null,
     x.from ? el("span", { class: "tag from", text: x.from, title: "이 문장이 나온 섹션 (기간 제한을 푼 섹션은 근거 문서 날짜도)" }) : null,
     x.evidence.map(chip), tools);
