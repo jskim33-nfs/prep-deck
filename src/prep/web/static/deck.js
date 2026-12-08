@@ -307,14 +307,26 @@ const QSTATE = {
 
 function liveBlock(live) {
   const rows = [];
-  rows.push(el("p", { class: "live-note", text: "외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요." }));
-  for (const q of live.queries || []) {
-    if (q.status === "local") { // 주기 수집형: 받아 둔 목록에서 골랐다 — 밖으로 보낸 낱말 아님
-      rows.push(el("p", { class: `sent-words by-${q.kind}` },
-        el("span", { class: "k", text: "받아 둔 목록에서 고른 낱말" }), el("q", { text: q.text }),
-        el("span", { class: "src", text: ` ${q.source} · ${q.count}건 · 밖으로 보내지 않음${q.sent_at ? ` · 마지막 수집 ${fmtTime(q.sent_at)}` : ""}` })));
-      continue;
-    }
+  const queries = live.queries || [];
+  const local = queries.filter((q) => q.status === "local"); // 주기 수집형: 받아 둔 목록에서 고름
+  rows.push(el("p", { class: "live-note", text: "외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요."
+    + (local.length ? " '받아 둔 목록'은 이 PC에 미리 받아 둔 공개 목록에서 고른 것이라, 덱을 만들 때 밖으로 보낸 낱말이 없습니다." : "") }));
+  const lastAt = (qs) => qs.map((q) => q.sent_at).filter(Boolean).sort().pop();
+  for (const q of local.filter((q) => q.count)) {
+    rows.push(el("p", { class: `sent-words by-${q.kind}` },
+      el("span", { class: "k", text: "받아 둔 목록에서 고른 낱말" }), el("q", { text: q.text }),
+      el("span", { class: "src", text: ` ${q.source} · ${q.count}건${q.sent_at ? ` · 마지막 수집 ${fmtTime(q.sent_at)}` : ""}` })));
+  }
+  const empty = local.filter((q) => !q.count);
+  if (empty.length) { // 맞는 자료가 없던 출처는 한 줄로
+    const at = lastAt(empty);
+    rows.push(el("p", { class: "sent-words empty" },
+      el("span", { class: "k", text: "받아 둔 목록에서 맞는 자료 없음" }),
+      empty.map((q, i) => [i ? " · " : "", q.source, el("span", { class: "src", text: `(‘${q.text}’)` })]),
+      at ? el("span", { class: "src", text: ` · 마지막 수집 ${fmtTime(at)}` }) : null));
+  }
+  for (const q of queries) {
+    if (q.status === "local") continue;
     const state = q.status === "sent"
       ? (q.purged ? `보관 기간이 지나 결과를 지웠습니다 (보낸 때 ${fmtTime(q.sent_at)})` : `보낸 때 ${fmtTime(q.sent_at)} · ${q.filtered || `${q.count}건`}`)
       : QSTATE[q.status] || q.status;

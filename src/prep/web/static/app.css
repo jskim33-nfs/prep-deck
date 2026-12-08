@@ -297,6 +297,8 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .live .sent-words .k { font-weight: 700; margin-right: 6px; }
 .live .sent-words q { quotes: "‘" "’"; font-weight: 700; }
 .live .src { color: var(--muted); font-size: 12.5px; }
+.live .sent-words.empty { color: var(--muted); }
+.live .sent-words.empty .k { color: var(--ink); }
 .live .ext-items { list-style: none; margin: 0; padding: 0; }
 .live .ext-items li { padding: 8px 0; border-top: 1px solid var(--line); }
 .live .ext-items a { font-size: 14px; color: var(--ink); }
