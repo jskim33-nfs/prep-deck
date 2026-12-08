@@ -177,11 +177,13 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
     return {
         "sources": [{"name": n, "label": CATALOG[n].label, "connected": n in connected}
                     for n in t.external_sources],
-        "queries": [{"source": CATALOG[q.source].label, "text": q.text, "status": q.status,
+        "queries": [{"source": CATALOG[q.source].label, "kind": q.source, "text": q.text,
+                     "status": q.status,
                      "sent_at": q.sent_at, "count": q.count, "purged": q.purged,
                      "filtered": filtered_note(q)}
                     for q in deck.external_queries],
-        "items": [{"id": x.id, "source": CATALOG[x.source].label, "tier": x.tier,
+        "items": [{"id": x.id, "source": CATALOG[x.source].label, "kind": x.source,
+                   "tier": x.tier,
                    "title": x.title, "url": x.url, "description": x.description,
                    "published_at": x.published_at, "fetched_at": x.fetched_at,
                    "meta": x.meta, "recent": age_label(x.published_at, x.fetched_at)[0],

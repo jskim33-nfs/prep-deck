@@ -298,7 +298,7 @@ function liveBlock(live) {
   rows.push(el("p", { class: "live-note", text: "외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요." }));
   for (const q of live.queries || []) {
     if (q.status === "local") { // 주기 수집형: 받아 둔 목록에서 골랐다 — 밖으로 보낸 낱말 아님
-      rows.push(el("p", { class: "sent-words" },
+      rows.push(el("p", { class: `sent-words by-${q.kind}` },
         el("span", { class: "k", text: "받아 둔 목록에서 고른 낱말" }), el("q", { text: q.text }),
         el("span", { class: "src", text: ` ${q.source} · ${q.count}건 · 밖으로 보내지 않음${q.sent_at ? ` · 마지막 수집 ${fmtTime(q.sent_at)}` : ""}` })));
       continue;
@@ -306,7 +306,7 @@ function liveBlock(live) {
     const state = q.status === "sent"
       ? (q.purged ? `보관 기간이 지나 결과를 지웠습니다 (보낸 때 ${fmtTime(q.sent_at)})` : `보낸 때 ${fmtTime(q.sent_at)} · ${q.filtered || `${q.count}건`}`)
       : QSTATE[q.status] || q.status;
-    rows.push(el("p", { class: "sent-words" },
+    rows.push(el("p", { class: `sent-words by-${q.kind}` },
       el("span", { class: "k", text: "외부 검색에 쓴 낱말" }), el("q", { text: q.text }),
       el("span", { class: "src", text: ` ${q.source} · ${state}` })));
   }
@@ -314,13 +314,14 @@ function liveBlock(live) {
   if (live.age_note) rows.push(el("p", { class: "age-note", text: live.age_note }));
   if (items.length) {
     rows.push(el("ul", { class: "ext-items" }, items.map((x) =>
-      el("li", {},
+      el("li", { class: `by-${x.kind}` },
         x.age ? el("span", { class: `age ${x.recent ? "recent" : "old"}`, text: x.age }) : null,
         el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
         x.description ? el("p", { class: "desc" }, asGiven(x.description)) : null,
         el("p", { class: "ext-meta" },
           el("span", { class: `tier ${x.tier}`, text: TIER[x.tier] || x.tier }),
-          ` ${x.source}${x.meta && !x.source.includes(x.meta) ? ` · ${x.meta}` : ""}`,
+          " ", el("span", { class: "srcname", text: x.source }),
+          x.meta && !x.source.includes(x.meta) ? ` · ${x.meta}` : "",
           x.published_at ? ` · 게시 ${fmtTime(x.published_at)}` : "",
           ` · 받음 ${fmtTime(x.fetched_at)}`)))));
   }
