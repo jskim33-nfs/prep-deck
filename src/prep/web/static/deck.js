@@ -180,7 +180,7 @@ function staleBlock(s) {
     el("summary", {},
       el("span", { class: "chev", "aria-hidden": "true" }),
       el("b", { text: `기간 밖 자료 ${s.stale.length}건` }),
-      el("span", { class: "why", text: ` 최근 ${s.recent_days}일보다 오래된 보고라 본문에서 뺐습니다` }),
+      el("span", { class: "why", text: `· ${s.recent_days}일 이전 보고` }),
       el("span", { class: "act" })),
     el("ul", { class: "items" }, s.stale.map((c) =>
       el("li", { class: "item" },

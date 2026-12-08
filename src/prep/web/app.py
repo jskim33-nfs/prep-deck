@@ -221,7 +221,8 @@ def deck_view(
                          "page": deck.evidence[e].page_no} for e in figs.get(s.key, [])],
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
             "sentences": [sent(x) for x in s.sentences],
-            "empty_text": no_data_reason(s) if s.kind == "internal" and not s.sentences else "",
+            "empty_text": no_data_reason(s, screen=True)
+            if s.kind == "internal" and not s.sentences else "",
             "editable": editable(t, s.key),
             "removed": sum(1 for x in deck.removed_sentences if x.section == s.key),
             "recent_days": s.recent_days, "period_lifted": s.period_lifted,

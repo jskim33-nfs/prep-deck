@@ -103,7 +103,7 @@ def test_only_old_reports_leave_section_empty_with_reason() -> None:
     assert sec.claims == [] and sec.status == "no_data" and sec.stale == 1
     assert calls == []  # 지난 자료만 있는 것 — 바꿔 물어도 지금 자료가 나오지 않는다
     why = no_data_reason(sec)
-    assert "최근 14일 안 내부 보고 없음" in why and "지난 사건 보고 1건" in why
+    assert "최근 14일 안 내부 보고 없음" in why and "지난 보고 1건" in why
     assert no_data_reason(DeckSection("x", "x", "internal")) == "자료에서 확인되지 않음"
 
 

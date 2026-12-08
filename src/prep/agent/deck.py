@@ -231,12 +231,15 @@ class Deck:
 # ───────── 저장용 변환 (암호화 DB에 JSON으로) ─────────
 
 
-def no_data_reason(s: DeckSection) -> str:
-    """빈 섹션의 이유. recent_days로 지난 사건 보고만 뺀 경우 그렇다고 알린다."""
+def no_data_reason(s: DeckSection, *, screen: bool = False) -> str:
+    """빈 섹션의 이유. recent_days로 지난 사건 보고만 뺀 경우 그렇다고 알린다.
+    screen: 덱 화면용 — 바로 아래 '기간 밖 자료' 상자가 있으니 짧게."""
     if s.stale and not s.sentences:
-        where = " — 덱 화면 그 섹션의 '기간 밖 자료'에서 볼 수 있음" if s.stale_claims else ""
+        if screen and s.stale_claims:
+            return f"최근 {s.recent_days}일 안 내부 보고 없음 — 지난 보고는 아래 '기간 밖 자료'에"
+        where = ", 덱 화면 '기간 밖 자료'에서 볼 수 있음" if s.stale_claims else ""
         return (f"{NO_DATA_TEXT} — 최근 {s.recent_days}일 안 내부 보고 없음"
-                f"(지난 사건 보고 {s.stale}건은 뺌{where})")  # fmt: skip
+                f" (지난 보고 {s.stale}건 뺌{where})")  # fmt: skip
     return NO_DATA_TEXT
 
 
