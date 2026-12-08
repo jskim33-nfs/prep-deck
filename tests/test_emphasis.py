@@ -1,4 +1,4 @@
-"""덱 화면 문장 속 핵심 굵게 (prep.emphasis) — 규칙만, 문장당 최대 2군데, 글자는 그대로."""
+"""덱 화면 문장 속 핵심 굵게 (prep.emphasis) — 규칙만, 문장당 최대 3군데, 글자는 그대로."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ def _words(text: str, spans: list) -> list[str]:
 def test_numbers_with_units_first() -> None:
     t = "6월 11일 누리군 우박으로 사과 등 155.8ha, 366농가에 446백만 원 피해가 났다."
     got = _words(t, strong_spans(t))
-    assert got == ["155.8ha", "366농가"]  # 숫자+단위가 날짜보다 먼저, 최대 2
+    assert got == ["155.8ha", "366농가", "446백만 원"]  # 숫자+단위가 날짜보다 먼저, 최대 3
     assert len(strong_spans(t)) == MAX_SPANS
 
 
@@ -22,6 +22,12 @@ def test_stage_and_warning_and_date() -> None:
     w = "누리도에 호우경보가 발효되었다."
     assert _words(w, strong_spans(w)) == ["호우경보"]
     assert _words(w, strong_spans(w, terms=["누리도"])) == ["누리도", "호우경보"]
+
+
+def test_year_date_and_longer_term_wins() -> None:
+    t = "2026년 6월 11일 발화부에서 단락흔이 확인되었다."
+    got = _words(t, strong_spans(t, terms=["발화부", "단락", "단락흔"]))
+    assert got == ["2026년 6월 11일", "발화부", "단락흔"]
 
 
 def test_no_bold_for_plain_years_durations_or_whole_sentence() -> None:

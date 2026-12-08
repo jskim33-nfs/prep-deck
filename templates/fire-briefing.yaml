@@ -110,6 +110,8 @@ external_query: confirm          # 감식 전 사건은 아직 공개되지 않�
 external_sources: [naver_news, safety_recall]   # 리콜은 받아 둔 목록에서 고름 — 밖으로 안 나감
 file_name: "{region} {place} {product} 화재 감식자료"   # 내려받는 파일 이름 (공개 칸만, P-33)
 heading: "{region} {place} {product} 화재 감식 준비 자료"   # 자료 제목 (공개 칸만, P-37)
+# 덱 화면에서 문장 속에 굵게 보일 낱말 (숫자·날짜는 규칙으로 이미 굵게, 문장당 최대 3)
+emphasis: [발화부, 발화 지점, 단락흔, 용융흔, 용융, 단락, 트래킹, 아산화동, 반단선, 접촉불량, 과부하, 압축기, 리콜, 소훼]
 news_query: "{region} {place} {product} 화재"   # 공개 칸만, 보내기 전에 확인 (sources/query.py)
 max_questions: 3
 

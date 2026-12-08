@@ -68,8 +68,8 @@ external_sources: [kma_warning, safety_sms, policy_news, naver_news]
 file_name: "{region} {disaster_name} {disaster_kind} 회의자료"   # 내려받는 파일 이름 (공개 칸만, P-33)
 heading: "{region} {disaster_name} {disaster_kind} 상황 회의 자료"   # 자료 제목 (공개 칸만, P-37)
 news_query: "{disaster_name} {region} {disaster_kind}"   # 공개 칸만 (sources/query.py)
-# 덱 화면에서 문장 속에 굵게 보일 낱말 (숫자·날짜·대응 단계·특보 이름은 규칙으로 이미 굵게, 문장당 최대 2)
-emphasis: [대피명령, 대피권고, 위기경보]
+# 덱 화면에서 문장 속에 굵게 보일 낱말 (숫자·날짜·대응 단계·특보 이름은 규칙으로 이미 굵게, 문장당 최대 3)
+emphasis: [대피명령, 대피권고, 위기경보, 통제, 이재민, 사망, 실종, 응급복구, 특별재난지역]
 max_questions: 3
 
 # 예상 질문과 답 (공통 섹션, 실시간 구획 뒤에 붙음). 질문마다 샅샅 답변 → 근거 달린 답

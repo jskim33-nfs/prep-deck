@@ -223,15 +223,14 @@ def deck_view(
     num = {e.id: i + 1 for i, e in enumerate(used)}  # 화면 번호는 1부터 차례로
     figs = deck.shown_figures()
     sections = []
-    body_em = emphasis()  # 칸 값은 덱 본문 전체에서 처음 한 번만 굵게 (요약은 따로)
     for s in deck.sections:
+        body_em = emphasis()  # 칸 값은 섹션마다 처음 한 번만 굵게 (요약은 따로)
         view = {
             # 참고 그림(P-37): 그림 자체는 /figure/{근거}로 따로 (샅샅에서 그때그때)
             "figures": [{"id": e, "n": num.get(e), "title": deck.evidence[e].title,
                          "page": deck.evidence[e].page_no} for e in figs.get(s.key, [])],
             "key": s.key, "title": s.title, "kind": s.kind, "status": s.status,
-            "sentences": [sent(x, body_em) for x in s.sentences]
-            if s.key != QA_KEY else [sent(x) for x in s.sentences],
+            "sentences": [sent(x, body_em) for x in s.sentences],
             "empty_text": no_data_reason(s, screen=True)
             if s.kind == "internal" and not s.sentences else "",
             "editable": editable(t, s.key),
@@ -244,7 +243,9 @@ def deck_view(
                 for e in c.evidence_ids if e in deck.evidence]} for c in s.stale_claims],
         }  # fmt: skip
         if s.key == QA_KEY:  # 예상 질문은 내용이라 보낸다 (다른 섹션의 하위 질문은 보내지 않음)
-            view["qa"] = [{"question": q, "answers": [sent(x) for x in s.sentences if x.qa == q]}
+            qa_em = emphasis()
+            view["qa"] = [{"question": q,
+                           "answers": [sent(x, qa_em) for x in s.sentences if x.qa == q]}
                           for q in s.queries]  # fmt: skip
         sections.append(view)
     by_id = {x.id: x for x in deck.all_sentences}
