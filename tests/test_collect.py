@@ -345,3 +345,32 @@ def test_recall_matches_product_and_maker_locally(tmp_path: Path) -> None:
     assert len(by_model) == 1 and "ND-200" in by_model[0].title
     assert src.match("safety_recall", {"product": ""}) is None  # 제품이 없으면 고르지 않음
     local.close()
+
+
+def test_recall_maker_aliases_from_template(tmp_path: Path) -> None:
+    """제조사 선택지의 다른 이름(틀 terms)으로도 고른다: '딤채' → 'Dimchae'·'위니아' 상표."""
+    from prep.agent.external import _with_aliases
+    from prep.sources.collect import fetch_recall
+
+    rows = {"resultCode": "2000", "resultData": [
+        {"recallUid": "201", "recallProductName": "김치냉장고", "recallBrandName": "Dimchae",
+         "recallModelName": "DC-1", "publishDate": "20231010"},
+        {"recallUid": "202", "recallProductName": "김치냉장고", "recallBrandName": "다른상표",
+         "makerName": "위니아", "recallModelName": "W-1", "publishDate": "20221010"},
+        {"recallUid": "203", "recallProductName": "김치냉장고", "recallBrandName": "남의상표",
+         "recallModelName": "Z-1", "publishDate": "20211010"},
+    ]}  # fmt: skip
+    src, local, _, _ = _recall_setup(tmp_path)
+
+    class One:
+        def get(self, source: str, url: str, headers: dict | None = None) -> bytes:
+            return json.dumps(rows, ensure_ascii=False).encode()
+
+    local.add(fetch_recall(One(), "k", NOW))  # type: ignore[arg-type]
+    plain = src.match("safety_recall", {"product": "김치냉장고", "maker": "딤채"})
+    assert plain is not None and plain[1] == []  # 이름 그대로는 못 고름
+    slots = _with_aliases(FIRE, {"product": "김치냉장고", "maker": "딤채"})
+    assert slots["maker"] == "딤채 위니아 Dimchae Winia"
+    _, items, _ = src.match("safety_recall", slots)
+    assert [x.url[-3:] for x in items] == ["201", "202"]
+    local.close()

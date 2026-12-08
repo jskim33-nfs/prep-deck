@@ -58,7 +58,7 @@ slots:                           # 개요에서 뽑을 정보 칸 (public: 외�
     ask_when: product
     ask_when_terms: [김치냉장고]
     choices:
-      - {label: "딤채(위니아딤채)", value: 딤채, terms: [딤채, 위니아]}
+      - {label: "딤채(위니아딤채)", value: 딤채, terms: [딤채, 위니아, Dimchae, Winia]}   # 영문 상표도 (리콜 목록, P-40)
       - {label: 다른 제조사, key: other, value: ""}
   - key: ignition
     label: 발화 추정 부위

@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 
 from prep.agent.checkpoint import add_questions, assign_status
@@ -101,7 +101,8 @@ def run_external(
 def _collected(t: Template, deck: Deck, sources: ExternalSources) -> None:
     """주기 수집형: 받아 둔 목록에서 공개 칸으로 고른다 — 외부 요청 없음."""
     for src in sources.collect_sources(t):
-        got = sources.match(src, deck.slots, start_no=_next_no(deck))
+        slots = _with_aliases(t, deck.slots) if src == "safety_recall" else deck.slots
+        got = sources.match(src, slots, start_no=_next_no(deck))
         cur = next((q for q in deck.external_queries if q.source == src), None)
         if got is None:
             continue
@@ -115,6 +116,18 @@ def _collected(t: Template, deck: Deck, sources: ExternalSources) -> None:
             ExternalQuery(src, words, "local", sent_at=last, count=len(items))
         )
         log.info("external %s 받아 둔 목록에서 %d건", src, len(items))
+
+
+def _with_aliases(t: Template, slots: Mapping[str, str]) -> dict[str, str]:
+    """선택형 칸 값에 그 선택지의 다른 이름(terms)을 붙인다 — 리콜 목록에서 '딤채'로 'Dimchae'·
+    '위니아'로 등록된 것도 고르게 (다른 이름은 틀 설정에서 늘린다)."""
+    out = dict(slots)
+    for s in t.slots:
+        v = (slots.get(s.key) or "").strip()
+        c = next((c for c in s.choices if v and c.value == v), None)
+        if c is not None and c.terms:
+            out[s.key] = " ".join(dict.fromkeys([v, *c.terms]))
+    return out
 
 
 def _consent(src: str, text: str) -> Question:
