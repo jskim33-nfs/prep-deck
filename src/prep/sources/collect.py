@@ -6,6 +6,8 @@
 - kma_warning: 기상청 기상특보 통보문(getWthrWrnMsg, 전국 stnId=108), 최근 3일. 공공누리 1유형.
 - policy_news: 정책브리핑 정책뉴스(policyNewsList2), 최근 2일. 기사마다 공공누리 유형이 달라
   1유형이 아니면 본문(부제)을 비우고 제목·링크만.
+- safety_sms: 행정안전부 긴급재난문자(안전데이터포털), 오늘·어제. 4유형 → 본문 그대로만.
+  실종자 문자는 개인정보라 받지 않는다. 덱에는 수신 지역과 재난 종류가 맞는 것만.
 """
 
 from __future__ import annotations
@@ -29,6 +31,10 @@ KMA_URL = "https://apis.data.go.kr/1360000/WthrWrnInfoService/getWthrWrnMsg"
 KMA_PAGE = "https://www.weather.go.kr/w/special-report/overall.do"
 POLICY_URL = "https://apis.data.go.kr/1371000/policyNewsService2/policyNewsList2"
 COLLECT_DAYS = {"kma_warning": 3, "policy_news": 2}
+SMS_URL = "https://www.safetydata.go.kr/V2/api/DSSP-IF-00247"
+SMS_PAGE = "https://www.safetydata.go.kr/disaster-data/view?dataSn=228"  # 문자마다 주소는 없음
+SMS_ROWS = 100
+SMS_MAX_PAGES = 5  # 하루 500건까지 (재난이 몰린 날 대비)
 MATCH_HOURS = 72  # 덱에 넣는 것은 최근 사흘 것만
 MATCH_LIMIT = 5
 
@@ -131,7 +137,57 @@ def fetch_policy_news(http: ExternalHttp, key: str, now: datetime) -> list[Colle
     return out
 
 
-FETCHERS = {"kma_warning": fetch_kma, "policy_news": fetch_policy_news}
+def _sms_rows(http: ExternalHttp, key: str, day: str) -> list[dict]:
+    rows: list[dict] = []
+    for page in range(1, SMS_MAX_PAGES + 1):
+        q = {"serviceKey": key, "returnType": "json", "pageNo": page, "numOfRows": SMS_ROWS,
+             "crtDt": day}  # fmt: skip
+        body = http.get("safety_sms", f"{SMS_URL}?{urlencode(q)}")
+        try:
+            data = json.loads(body.decode("utf-8"))
+            code = str(data["header"]["resultCode"])
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
+            raise ExternalError("http") from e
+        if code == "03":  # 자료 없음
+            break
+        if code != "00":
+            raise ExternalError("http")
+        got = data.get("body") or []
+        if not isinstance(got, list):
+            raise ExternalError("http")
+        rows += [r for r in got if isinstance(r, dict)]
+        if len(got) < SMS_ROWS:
+            break
+    return rows
+
+
+def fetch_sms(http: ExternalHttp, key: str, now: datetime) -> list[Collected]:
+    """행정안전부 긴급재난문자(안전데이터포털 DSSP-IF-00247): 오늘·어제 발송분(날짜·키만 보냄).
+    공공누리 4유형(변경금지) → 본문 그대로. 실종자 문자(이름·나이·인상착의)는 받지 않는다."""
+    day = now.astimezone(KST)
+    out = []
+    for d in (day - timedelta(days=1), day):
+        for r in _sms_rows(http, key, d.strftime("%Y%m%d")):
+            msg = str(r.get("MSG_CN") or "").strip()
+            kind = str(r.get("DST_SE_NM") or "").strip()
+            sn = str(r.get("SN") or "").strip()
+            if not msg or not sn or "실종" in kind or "실종" in msg:
+                continue
+            try:
+                pub = datetime.strptime(str(r.get("CRT_DT") or ""), "%Y/%m/%d %H:%M:%S")
+            except ValueError:
+                continue
+            area = " ".join(str(r.get("RCPTN_RGN_NM") or "").split())
+            step = str(r.get("EMRG_STEP_NM") or "").strip()
+            title = "[재난문자] " + " · ".join(filter(None, [step, kind, area]))
+            out.append(Collected(
+                "safety_sms", sn, title, SMS_PAGE, msg, pub.replace(tzinfo=KST).isoformat(),
+                match_text=f"{area} {kind}\n{msg}", meta=area,
+            ))  # fmt: skip
+    return out
+
+
+FETCHERS = {"kma_warning": fetch_kma, "policy_news": fetch_policy_news, "safety_sms": fetch_sms}
 
 
 # ───────── 덱 맞추기 (밖으로 나가지 않음) ─────────
@@ -159,6 +215,12 @@ def match_words(source: str, slots: Mapping[str, str]) -> tuple[list[str], list[
         if not region:
             return None  # 지역 없이 고르면 전국 특보가 다 걸린다
         return region, list(kinds)
+    if source == "safety_sms":
+        # 수신 지역 + 재난 종류가 맞는 문자만 (종류가 없으면 그 지역의 모든 안내가 걸린다)
+        topic = [kind, *next((v for k, v in KMA_KINDS.items() if k in kind), ())] if kind else []
+        topic = list(dict.fromkeys(w for w in topic if len(w) >= 2))
+        region = region_terms(slots.get("region", "") or "")
+        return (region, topic) if region and topic else None
     if source == "policy_news":
         topic = [w for w in [kind, *name.replace("'", " ").split()] if len(w) >= 2]
         topic = list(dict.fromkeys(topic))

@@ -4,8 +4,8 @@
 ∩ 커넥터가 있는 것. 그 밖의 출처로는 요청이 나가지 않는다(`ExternalHttp`가 한 번 더 막음).
 
 - 질의형(naver_news): 덱마다 검색어를 보낸다 (`search`).
-- 주기 수집형(kma_warning·policy_news): `collect_all`이 정해진 목록만 받아 로컬 저장소에 두고,
-  덱은 `match`로 저장소에서만 고른다.
+- 주기 수집형(kma_warning·policy_news·safety_sms): `collect_all`이 정해진 목록만 받아
+  로컬 저장소에 두고, 덱은 `match`로 저장소에서만 고른다.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from prep.templates import Template
 log = logging.getLogger(__name__)
 
 QUERY_SOURCES = ("naver_news",)
-COLLECT_SOURCES = tuple(FETCHERS)  # 안전데이터포털 재난문자(safety_sms)는 키 발급 뒤
+COLLECT_SOURCES = tuple(FETCHERS)
 
 
 def _now() -> datetime:
@@ -56,6 +56,7 @@ class ExternalSources:
             "naver_news": bool(keys.naver_id and keys.naver_secret),
             "kma_warning": bool(keys.data_go_kr and local),
             "policy_news": bool(keys.data_go_kr and local),
+            "safety_sms": bool(keys.safetydata and local),
         }
         self.allowed = tuple(s for s in allowlist if ready.get(s))
         self.http = ExternalHttp(self.allowed, transport)
@@ -90,7 +91,8 @@ class ExternalSources:
             return out
         for src in self.collect_sources():
             try:
-                items = FETCHERS[src](self.http, self.keys.data_go_kr, self.now())
+                key = self.keys.safetydata if src == "safety_sms" else self.keys.data_go_kr
+                items = FETCHERS[src](self.http, key, self.now())
                 n = self.local.add(items)
                 self.local.mark_run(src, "ok", n)
                 out[src] = n

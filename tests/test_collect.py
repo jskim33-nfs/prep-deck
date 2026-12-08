@@ -165,3 +165,100 @@ def test_not_allowlisted_or_no_key_collects_nothing(tmp_path: Path) -> None:
     no_key = ExternalSources(("kma_warning",), ExternalKeys(), local=local, transport=web)
     assert no_key.collect_all() == {} and web.calls == []
     local.close()
+
+
+SMS_KEYS = ExternalKeys(data_go_kr="dgk-x", safetydata="sdk-y")
+SMS_ROWS = {
+    "20261204": [
+        {
+            "SN": 11,
+            "CRT_DT": "2026/12/04 18:00:00",
+            "DST_SE_NM": "태풍",
+            "EMRG_STEP_NM": "안전안내",
+            "RCPTN_RGN_NM": "누리도 바다솔시 ",
+            "MSG_CN": f"태풍 북상, 해안가 접근 금지 {MARK}[바다솔시]",
+        },
+        {
+            "SN": 12,
+            "CRT_DT": "2026/12/04 17:00:00",
+            "DST_SE_NM": "태풍",
+            "EMRG_STEP_NM": "안전안내",
+            "RCPTN_RGN_NM": "다른도 먼곳시 ",
+            "MSG_CN": "태풍 대비 [먼곳시]",
+        },  # 지역이 다름
+        {
+            "SN": 13,
+            "CRT_DT": "2026/12/04 16:00:00",
+            "DST_SE_NM": "교통",
+            "EMRG_STEP_NM": "안전안내",
+            "RCPTN_RGN_NM": "누리도 바다솔시 ",
+            "MSG_CN": "도로 공사 안내 [바다솔시]",
+        },  # 종류가 다름
+        {
+            "SN": 14,
+            "CRT_DT": "2026/12/04 15:00:00",
+            "DST_SE_NM": "실종",
+            "EMRG_STEP_NM": "안전안내",
+            "RCPTN_RGN_NM": "누리도 바다솔시 ",
+            "MSG_CN": "실종자 홍길동(80세)을 찾습니다",
+        },  # 개인정보
+    ],
+    "20261203": [
+        {
+            "SN": 10,
+            "CRT_DT": "2026/12/03 09:00:00",
+            "DST_SE_NM": "강풍",
+            "EMRG_STEP_NM": "긴급재난",
+            "RCPTN_RGN_NM": "누리도 바다솔시 ",
+            "MSG_CN": "강풍 경보, 외출 자제 [바다솔시]",
+        },
+    ],
+}
+
+
+class FakeSms(FakeGov):
+    def __call__(self, url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
+        if "safetydata.go.kr" not in url:
+            return super().__call__(url, headers, timeout)
+        self.calls.append(url)
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        body = {"header": {"resultCode": "00", "resultMsg": "NORMAL SERVICE"},
+                "body": SMS_ROWS.get(q["crtDt"][0], []), "totalCount": 0}  # fmt: skip
+        return 200, json.dumps(body, ensure_ascii=False).encode()
+
+
+def test_safety_sms_collect_and_match(tmp_path: Path) -> None:
+    """재난문자: 요청은 날짜·키만, 실종자 문자는 받지 않음, 덱에는 지역·종류가 맞는 것만 그대로."""
+    st = Storage(tmp_path / "d", InMemoryKeyProvider(), require_encrypted_workdir=False)
+    local = LocalExternal(st, retention_days=30, now=lambda: NOW)
+    web = FakeSms()
+    src = ExternalSources(("safety_sms",), SMS_KEYS, local=local, transport=web, now=lambda: NOW)
+    assert src.collect_all() == {"safety_sms": 4}  # 실종 1건 뺌
+    for url in web.calls:
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        assert set(q) <= {"serviceKey", "returnType", "pageNo", "numOfRows", "crtDt"}
+        assert q["serviceKey"] == ["sdk-y"]  # 안전데이터포털 키 (공공데이터포털 키 아님)
+    assert sorted(urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["crtDt"][0]
+                  for u in web.calls) == ["20261203", "20261204"]  # fmt: skip
+    before = len(web.calls)
+    job = new_job(DIS, OV_D)
+    run_job(job, DIS, model=DisModel(SLOTS), pool=pool(FakeSatsat()), user="kim", sources=src)
+    assert len(web.calls) == before  # 덱을 만들 때 외부 요청 0건
+    sms = [x for x in job.deck.external if x.source == "safety_sms"]
+    assert [x.title for x in sms] == [
+        "[재난문자] 안전안내 · 태풍 · 누리도 바다솔시",
+        "[재난문자] 긴급재난 · 강풍 · 누리도 바다솔시",
+    ]
+    assert sms[0].description == f"태풍 북상, 해안가 접근 금지 {MARK}[바다솔시]"  # 고치지 않음
+    assert all(x.tier == "R3" for x in sms)
+    local.close()
+    raw = b"".join(p.read_bytes() for p in (tmp_path / "d").rglob("*") if p.is_file())
+    assert MARK.encode() not in raw and "홍길동".encode() not in raw
+
+
+def test_safety_sms_match_words() -> None:
+    assert match_words("safety_sms", {"disaster_kind": "태풍", "region": "누리도 바다솔시"}) == (
+        ["바다솔시", "바다솔"], ["태풍", "강풍", "호우", "풍랑", "폭풍해일"])  # fmt: skip
+    # 종류나 지역이 없으면 고르지 않음 (그 지역 안내 전부·전국 문자가 걸리므로)
+    assert match_words("safety_sms", {"disaster_kind": "", "region": "누리도 바다솔시"}) is None
+    assert match_words("safety_sms", {"disaster_kind": "지진", "region": ""}) is None
