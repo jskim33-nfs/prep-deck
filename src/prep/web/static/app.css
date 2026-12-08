@@ -119,6 +119,12 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .ext-note { font-size: 12.5px; color: var(--muted); border-left: 3px solid var(--line); padding: 2px 0 2px 10px; margin: 0 0 16px; }
 .decks { list-style: none; padding: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
 .decks li + li { border-top: 1px solid var(--line-soft); }
+.decks li { display: flex; align-items: stretch; }
+.decks li > a { flex: 1; min-width: 0; }
+.decks .trash { flex: none; width: 44px; border: 0; border-left: 1px solid var(--line-soft); background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; transition: color .12s, background .12s; }
+.decks .trash svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.decks .trash:hover, .decks .trash:focus-visible { color: #b42318; background: #fdf1f0; }
+.decks .trash:disabled { opacity: .35; cursor: not-allowed; background: transparent; color: var(--muted); }
 .decks a { display: grid; grid-template-columns: 7.5em 1fr auto; gap: 12px; align-items: baseline; padding: 10px 14px; color: var(--ink); }
 .decks a:hover { background: var(--mark-soft); text-decoration: none; }
 .decks time { color: var(--muted); font-size: 12.5px; }
@@ -329,7 +335,17 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 /* 기간 밖 자료 (P-31) */
 .period-note { font-family: var(--ui); font-size: 13px; color: var(--muted); margin: 0 0 8px; }
 .stale { font-family: var(--ui); font-size: 14px; margin: 10px 0 0; border-top: 1px dashed var(--line); padding-top: 8px; }
-.stale > summary { cursor: pointer; color: var(--muted); }
+/* 펼칠 수 있다는 게 보이게: 화살표 + 테두리 + '펼쳐 보기/접기' 글자, 올리면 색 */
+.stale > summary { cursor: pointer; color: var(--ink); list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); transition: border-color .12s, background .12s; }
+.stale > summary::-webkit-details-marker { display: none; }
+.stale > summary:hover { border-color: var(--action); background: var(--mark-soft); }
+.stale > summary .why { color: var(--muted); font-size: 13px; }
+.stale > summary .chev { width: 0; height: 0; border-left: 6px solid var(--action); border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; align-self: center; transition: transform .15s; }
+.stale[open] > summary .chev { transform: rotate(90deg); }
+.stale > summary .act { margin-left: auto; color: var(--action); font-size: 13px; font-weight: 700; }
+.stale > summary .act::after { content: "펼쳐 보기"; }
+.stale[open] > summary .act::after { content: "접기"; }
+@media (prefers-reduced-motion: reduce) { .stale > summary .chev { transition: none; } }
 .stale > summary:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 .stale .item { display: block; color: var(--muted); margin: 6px 0; }
 .stale .src { display: block; font-size: 12.5px; }

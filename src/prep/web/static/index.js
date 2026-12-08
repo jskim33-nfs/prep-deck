@@ -47,6 +47,39 @@ function renderKinds() {
   showKindHelp();
 }
 
+// 목록 오른쪽 휴지통: 지난 자료 지우기 (만드는 중에는 끝난 뒤에)
+function trashIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"]) {
+    const p = document.createElementNS(ns, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
+function trashButton(d) {
+  const running = d.status === "running";
+  const label = running ? "만드는 중인 자료는 끝난 뒤에 지울 수 있습니다" : `이 자료 지우기 (${fmtTime(d.created_at)})`;
+  return el("button", {
+    type: "button", class: "trash", title: label, "aria-label": label, disabled: running,
+    onclick: async (ev) => {
+      const li = ev.currentTarget.closest("li");
+      if (!confirm(`이 자료를 지울까요? 지우면 되돌릴 수 없습니다.\n\n${d.title} · ${fmtTime(d.created_at)}`)) return;
+      try {
+        await post(`/api/decks/${encodeURIComponent(d.id)}`, undefined, "DELETE");
+        li.remove();
+        if (!document.querySelector("#decks li")) loadDecks();
+      } catch (e) {
+        alert(e.message);
+      }
+    },
+  }, trashIcon());
+}
+
 async function loadDecks() {
   const ul = document.getElementById("decks");
   try {
@@ -61,7 +94,8 @@ async function loadDecks() {
           el("a", { href: `/deck?id=${encodeURIComponent(d.id)}` },
             el("time", { datetime: d.created_at, text: fmtTime(d.created_at) }),
             el("span", { class: "ov" }, el("small", { text: d.title }), d.overview_head),
-            el("span", { class: `state ${d.status}`, text: STATE[d.status] || d.status })))
+            el("span", { class: `state ${d.status}`, text: STATE[d.status] || d.status })),
+          trashButton(d))
       )
     );
   } catch (e) {

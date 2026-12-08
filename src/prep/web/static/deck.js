@@ -177,7 +177,11 @@ function decided(d, key) {
 function staleBlock(s) {
   if (!s.stale || !s.stale.length) return null;
   return el("details", { class: "stale no-print" },
-    el("summary", { text: `기간 밖 자료 ${s.stale.length}건 — 최근 ${s.recent_days}일보다 오래된 보고라 본문에서 뺐습니다` }),
+    el("summary", {},
+      el("span", { class: "chev", "aria-hidden": "true" }),
+      el("b", { text: `기간 밖 자료 ${s.stale.length}건` }),
+      el("span", { class: "why", text: ` 최근 ${s.recent_days}일보다 오래된 보고라 본문에서 뺐습니다` }),
+      el("span", { class: "act" })),
     el("ul", { class: "items" }, s.stale.map((c) =>
       el("li", { class: "item" },
         el("span", { class: "t", text: c.text }),
