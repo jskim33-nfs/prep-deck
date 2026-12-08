@@ -102,19 +102,28 @@ def _ago(days: int) -> str:
     return f"약 {days // 365}년 전"
 
 
-def age_label(published_at: str, fetched_at: str) -> tuple[bool | None, str]:
+NOT_NEWS = frozenset(
+    {"safety_recall"}
+)  # 보도가 아닌 자료: 나이 표시를 '리콜 공표'로, 머리 안내에서 뺌
+
+
+def age_label(published_at: str, fetched_at: str, source: str = "") -> tuple[bool | None, str]:
     """(최신인가, 표시 글). 받은 시각 기준 — 덱을 언제 열어도 같은 말. 시각 모르면 (None, "")."""
     pub, got = _when(published_at), _when(fetched_at)
     if pub is None or got is None:
         return None, ""
     days = max((got - pub).days, 0)
+    if source == "safety_recall":
+        return days <= RECENT_DAYS, f"리콜 공표 · {_ago(days)}"
     if days <= RECENT_DAYS:
         return True, f"최신 보도 · {RECENT_DAYS}일 안"
     return False, f"과거 보도 · {_ago(days)}"
 
 
 def live_age_note(items: list[ExternalItem]) -> str:
-    """외부 자료가 모두 과거 보도면 구획 머리에 한 줄."""
+    """외부 자료(보도)가 모두 과거 보도면 구획 머리에 한 줄.
+    리콜은 오래돼도 회의 재료라 셈에서 뺀다."""
+    items = [x for x in items if x.source not in NOT_NEWS]
     ages = [age_label(x.published_at, x.fetched_at)[0] for x in items]
     if items and not any(ages) and False in ages:
         return (f"최근 {RECENT_DAYS}일 안 보도는 없습니다. 아래는 과거 보도로, "

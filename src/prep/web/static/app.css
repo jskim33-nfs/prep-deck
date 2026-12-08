@@ -306,6 +306,7 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .live .age-note { font-size: 13px; color: #8a4b10; margin: 0 0 8px; }
 .live .ext-items a b { font-weight: 700; }
 .live .desc { font-size: 13px; color: var(--ink); margin: 3px 0 0; white-space: pre-line; }
+.live .desc a { font-size: inherit; color: var(--action); text-decoration: underline; word-break: break-all; }
 .live .ext-meta { font-size: 12px; color: var(--muted); margin: 3px 0 0; }
 .live .tier { font-weight: 700; border: 1px solid currentColor; border-radius: var(--r-sm); padding: 0 5px; }
 .live .tier.R4 { color: #855c0e; }

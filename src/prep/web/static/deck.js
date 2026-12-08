@@ -287,6 +287,18 @@ function asGiven(text) {
   return out;
 }
 
+// 평문 속 http(s) 주소만 링크로 (글은 textContent로만 넣음 — HTML로 해석하지 않음)
+function linkify(text) {
+  const out = [];
+  for (const part of String(text || "").split(/(https?:\/\/[^\s<>"'()]+)/)) {
+    if (!part) continue;
+    out.push(/^https?:\/\//.test(part)
+      ? el("a", { href: part, target: "_blank", rel: "noopener noreferrer", text: part })
+      : part);
+  }
+  return out;
+}
+
 const QSTATE = {
   pending: "아직 보내지 않음 — 보낼지 정하면 찾습니다",
   declined: "보내지 않기로 함",
@@ -317,7 +329,8 @@ function liveBlock(live) {
       el("li", { class: `by-${x.kind}` },
         x.age ? el("span", { class: `age ${x.recent ? "recent" : "old"}`, text: x.age }) : null,
         el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
-        x.description ? el("p", { class: "desc" }, asGiven(x.description)) : null,
+        x.description ? el("p", { class: "desc" },
+          x.kind === "safety_recall" ? linkify(x.description) : asGiven(x.description)) : null,
         el("p", { class: "ext-meta" },
           el("span", { class: `tier ${x.tier}`, text: TIER[x.tier] || x.tier }),
           " ", el("span", { class: "srcname", text: x.source }),

@@ -25,6 +25,7 @@ from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, filtered_note, summary
 from prep.agent.external import visible_external
 from prep.export.material import PageInfo, deck_heading, pick_figures, sentence_excerpt
 from prep.sources import CATALOG
+from prep.sources.collect import plain_html
 from prep.sources.news_filter import age_label, live_age_note
 from prep.templates import QA_KEY, Template
 
@@ -253,7 +254,7 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
         src = CATALOG[x.source]
         # 등급은 이름만(코드 R3·R4는 사용자에게 낯섦, 2026-12-06 사용자)
         head = f"- [{TIER.get(x.tier, x.tier)}] {as_given(x.title)}"
-        age = age_label(x.published_at, x.fetched_at)[1]
+        age = age_label(x.published_at, x.fetched_at, x.source)[1]
         if age:  # 과거 보도가 지금 상황처럼 읽히지 않게 (P-32 보강)
             head += f" ({age})"
         when = ", ".join(filter(None, [f"게시 {kst(x.published_at)}" if x.published_at else "",
@@ -270,7 +271,8 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
             continue
         out.append(Block("sub", head, [note]))
         if x.description:
-            out.append(Block("plain", as_given(x.description)))
+            desc = plain_html(x.description) if x.source == "safety_recall" else x.description
+            out.append(Block("plain", as_given(desc)))
     if not items:
         out.append(Block("plain", "덱에 넣은 외부 자료가 없습니다."))
     return out

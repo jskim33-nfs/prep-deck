@@ -53,6 +53,7 @@ from prep.export.hwp import Exporter, ExportUnavailable
 from prep.export.material import deck_heading, export_name
 from prep.models import JsonModel, ModelError, make_model
 from prep.sources import CATALOG
+from prep.sources.collect import plain_html
 from prep.sources.live import ExternalSources
 from prep.sources.local import LocalExternal
 from prep.sources.news_filter import age_label, live_age_note
@@ -184,10 +185,14 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
                     for q in deck.external_queries],
         "items": [{"id": x.id, "source": CATALOG[x.source].label, "kind": x.source,
                    "tier": x.tier,
-                   "title": x.title, "url": x.url, "description": x.description,
+                   "title": x.title, "url": x.url,
+                   # 리콜: 예전 덱에 남은 HTML도 평문으로 (받을 때도 정리함)
+                   "description": plain_html(x.description)
+                   if x.source == "safety_recall" else x.description,
                    "published_at": x.published_at, "fetched_at": x.fetched_at,
-                   "meta": x.meta, "recent": age_label(x.published_at, x.fetched_at)[0],
-                   "age": age_label(x.published_at, x.fetched_at)[1]}
+                   "meta": x.meta,
+                   "recent": age_label(x.published_at, x.fetched_at, x.source)[0],
+                   "age": age_label(x.published_at, x.fetched_at, x.source)[1]}
                   for x in shown],
         "age_note": live_age_note(shown),
         "hidden": len(deck.external) - len(shown),

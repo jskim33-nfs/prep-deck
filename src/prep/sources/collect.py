@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import re
@@ -196,6 +197,34 @@ def norm(text: str) -> str:
     return re.sub(r"[\s\-_()/\[\]·.,]+", "", text).lower()
 
 
+_A_TAG = re.compile(r"<a\b[^>]*?href\s*=\s*[\"']?([^\"'\s>]+)[^>]*>(.*?)</a\s*>", re.I | re.S)
+
+
+def _link_text(m: re.Match[str]) -> str:
+    href, inner = m.group(1), re.sub(r"<[^>]*>", "", m.group(2)).strip()
+    if not href.lower().startswith(("http://", "https://")):
+        return inner
+    bare = re.sub(r"^https?://", "", href).rstrip("/")
+    # 보이는 글이 주소 그 자체·앞부분이면 주소만 ('www.a.com' + http://www.a.com/svc → 주소)
+    same = inner.rstrip("/") and bare.startswith(re.sub(r"^https?://", "", inner).rstrip("/"))
+    return href if not inner or same else f"{inner}({href})"
+
+
+def plain_html(text: str) -> str:
+    """리콜 원문 칸에 섞여 오는 HTML을 평문으로 — 링크는 주소를 남기고(화면에서 링크로),
+    <br>은 줄바꿈, 그 밖의 태그는 지운다."""
+    t = _A_TAG.sub(_link_text, text)
+    t = re.sub(r"<br\s*/?>", "\n", t, flags=re.I)
+    t = html.unescape(re.sub(r"<[^>]*>", "", t))
+    return "\n".join(" ".join(line.split()) for line in t.splitlines()).strip()
+
+
+def _short_model(model: str, limit: int = 60) -> str:
+    """제목용 모델 칸: 괄호 설명을 빼고, 길면 '…' (예전엔 60자에서 그냥 잘려 "('05."로 끝남)."""
+    m = re.sub(r"\s*[(（][^)）]*[)）]?\s*$", "", model).strip() or model
+    return m if len(m) <= limit else m[:limit].rstrip(" ,·") + "…"
+
+
 _RECALL_TEXT = (("제품 결함", "harmDscr"), ("위해 정보", "accidentCaseDscr"),
                 ("소비자 행동요령", "publishActionDscr"))  # fmt: skip
 
@@ -224,15 +253,15 @@ def fetch_recall(http: ExternalHttp, key: str, now: datetime) -> list[Collected]
         day = str(r.get("publishDate") or "")
         if not uid.isdigit() or not product or not re.fullmatch(r"\d{8}", day):
             continue
-        f = {k: " ".join(str(r.get(k) or "").split()) for k in (
+        f = {k: " ".join(plain_html(str(r.get(k) or "")).split()) for k in (
             "recallBrandName", "recallModelName", "recallTypeName", "makerName",
             "recallCmpnyName", "productItemName", "categoryName")}  # fmt: skip
-        title = "[리콜] " + " · ".join(filter(None, [product, f["recallBrandName"],
-                                                    f["recallModelName"][:60]]))  # fmt: skip
+        model = _short_model(f["recallModelName"])
+        title = "[리콜] " + " · ".join(filter(None, [product, f["recallBrandName"], model]))
         parts = [f"리콜 종류: {f['recallTypeName']}" if f["recallTypeName"] else "",
                  f"모델: {f['recallModelName']}" if f["recallModelName"] else ""]  # fmt: skip
         for label, k in _RECALL_TEXT:
-            v = str(r.get(k) or "").strip()
+            v = plain_html(str(r.get(k) or ""))
             if v and v != "없음":
                 parts.append(f"{label}: {v}")
         maker = f["makerName"] or f["recallCmpnyName"]

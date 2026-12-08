@@ -57,6 +57,12 @@ def test_age_label_marks_recent_and_past_reports() -> None:
         "과거 보도 · 약 2년 전"
     )
     assert age_label("", got) == (None, "")
+    # 리콜은 보도가 아니라 '리콜 공표'로, 오래된 리콜만 있어도 '과거 보도' 안내는 없음
+    rec = (NOW - timedelta(days=2200)).isoformat()
+    assert age_label(rec, got, "safety_recall") == (False, "리콜 공표 · 약 6년 전")
+    r = _item(9, "r", days=2200)
+    r.source, r.fetched_at = "safety_recall", got
+    assert live_age_note([r]) == ""
     # 모두 과거 보도면 구획 머리에 한 줄, 최신이 하나라도 있으면 없음
     olds = [_item(1, "a", days=100), _item(2, "b", days=40)]
     for x in olds:

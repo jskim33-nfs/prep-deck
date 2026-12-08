@@ -91,11 +91,12 @@ class LocalExternal:
         with self._lock:
             count = "SELECT COUNT(*) FROM external_items"
             before = self._conn.execute(count).fetchone()[0]
-            # 이미 있으면 보관 기한만 늘린다 — 출처에 아직 있는 자료(리콜 목록 등)가
-            # 덱 보관 기간이 지났다고 지워지지 않게. 출처에서 빠진 자료는 기한이 지나면 지워진다
+            # 이미 있으면 보관 기한을 늘리고 내용을 새로 받은 것으로 — 출처에 아직 있는 자료(리콜
+            # 목록 등)가 덱 보관 기간이 지났다고 지워지지 않게, 출처가 고친 내용·우리 정리 방식이
+            # 바뀐 것도 따라가게. 출처에서 빠진 자료는 기한이 지나면 지워진다
             self._conn.executemany(
                 "INSERT INTO external_items VALUES (?,?,?,?,?,?) ON CONFLICT(source, key) "
-                "DO UPDATE SET expires_at=excluded.expires_at",
+                "DO UPDATE SET expires_at=excluded.expires_at, data=excluded.data",
                 [(x.source, x.key, _pub(x, now), _iso(now), _iso(now + self._retention),
                   json.dumps(asdict(x), ensure_ascii=False)) for x in items],
             )  # fmt: skip

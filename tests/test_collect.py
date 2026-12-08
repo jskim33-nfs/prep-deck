@@ -319,6 +319,24 @@ def test_recall_collect_once_a_day_key_in_header_no_query(tmp_path: Path) -> Non
     assert MARK.encode() not in raw
 
 
+def test_recall_text_html_to_plain_and_title_trim() -> None:
+    """리콜 원문 칸의 HTML: 링크는 주소로(화면이 링크로 바꿈), <br>은 줄바꿈, 그 밖 태그는 지움."""
+    from prep.sources.collect import _short_model, plain_html
+
+    raw = ('홈페이지(<a target="_blank" href="http://www.nuri.example/svc">'
+           '<font color="blue">www.nuri.example/svc</font> </a>)'
+           "<br/> 또는 상담실 &amp; 방문")  # fmt: skip
+    assert plain_html(raw) == "홈페이지(http://www.nuri.example/svc)\n또는 상담실 & 방문"
+    assert plain_html('<a href="https://a.example/x">신청</a>') == "신청(https://a.example/x)"
+    assert plain_html('<a href="javascript:alert(1)">눌러</a>') == "눌러"  # http(s)만 주소로
+    model = (
+        "ND-182***, ND-156***, NC-R156***, NC-R185*** 외 408개 모델 "
+        "('05.09. 이전 제조모델, 총 412개 모델)"
+    )
+    assert _short_model(model) == "ND-182***, ND-156***, NC-R156***, NC-R185*** 외 408개 모델"
+    assert _short_model("A" * 80) == "A" * 60 + "…"
+
+
 def test_recall_matches_product_and_maker_locally(tmp_path: Path) -> None:
     src, local, web, _ = _recall_setup(tmp_path)
     src.collect_all()
