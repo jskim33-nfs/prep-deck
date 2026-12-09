@@ -101,7 +101,9 @@ def run_external(
 def _collected(t: Template, deck: Deck, sources: ExternalSources) -> None:
     """주기 수집형: 받아 둔 목록에서 공개 칸으로 고른다 — 외부 요청 없음."""
     for src in sources.collect_sources(t):
-        slots = _with_aliases(t, deck.slots) if src == "safety_recall" else deck.slots
+        slots = (
+            _with_aliases(t, deck.slots) if src in ("safety_recall", "car_recall") else deck.slots
+        )
         got = sources.match(src, slots, start_no=_next_no(deck))
         cur = next((q for q in deck.external_queries if q.source == src), None)
         if got is None:

@@ -103,7 +103,7 @@ def _ago(days: int) -> str:
 
 
 NOT_NEWS = frozenset(
-    {"safety_recall"}
+    {"safety_recall", "car_recall"}
 )  # 보도가 아닌 자료: 나이 표시를 '리콜 공표'로, 머리 안내에서 뺌
 
 
@@ -115,6 +115,8 @@ def age_label(published_at: str, fetched_at: str, source: str = "") -> tuple[boo
     days = max((got - pub).days, 0)
     if source == "safety_recall":
         return days <= RECENT_DAYS, f"리콜 공표 · {_ago(days)}"
+    if source == "car_recall":
+        return days <= RECENT_DAYS, f"리콜 개시 · {_ago(days)}"
     if days <= RECENT_DAYS:
         return True, f"최신 보도 · {RECENT_DAYS}일 안"
     return False, f"과거 보도 · {_ago(days)}"

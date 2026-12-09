@@ -361,7 +361,7 @@ function liveBlock(live) {
         x.age ? el("span", { class: `age ${x.recent ? "recent" : "old"}`, text: x.age }) : null,
         el("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, asGiven(x.title)),
         x.description ? el("p", { class: "desc" },
-          x.kind === "safety_recall" ? linkify(x.description) : asGiven(x.description)) : null,
+          x.kind === "safety_recall" || x.kind === "car_recall" ? linkify(x.description) : asGiven(x.description)) : null,
         el("p", { class: "ext-meta" },
           el("span", { class: `tier ${x.tier}`, text: TIER[x.tier] || x.tier }),
           " ", el("span", { class: "srcname", text: x.source }),

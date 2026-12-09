@@ -23,11 +23,15 @@ HOSTS: dict[str, str] = {
     "policy_news": "apis.data.go.kr",
     "safety_sms": "www.safetydata.go.kr",
     "safety_recall": "www.safetykorea.kr",
+    "car_recall": "www.data.go.kr",  # 차종별 리콜 공개 파일 (데이터셋 번호만 보냄)
 }
 MAX_BYTES = 2_000_000
-SOURCE_MAX_BYTES = {"safety_recall": 12_000_000}  # 리콜 전체 목록 한 번에 (2026-12 약 6MB)
+SOURCE_MAX_BYTES = {
+    "safety_recall": 12_000_000,  # 리콜 전체 목록 한 번에 (2026-12 약 6MB)
+    "car_recall": 12_000_000,
+}  # 차종별 리콜 CSV (2026-12 약 4MB)
 TIMEOUT = 10.0
-SOURCE_TIMEOUT = {"safety_recall": 60.0}
+SOURCE_TIMEOUT = {"safety_recall": 60.0, "car_recall": 60.0}
 
 # (url, headers, timeout) → (상태 코드, 본문)
 Transport = Callable[[str, Mapping[str, str], float], tuple[int, bytes]]

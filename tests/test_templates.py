@@ -63,7 +63,7 @@ def test_fire_briefing_policy_matches_prd() -> None:
     # PRD 4.4: 질의형은 확인 후(P-07). 뉴스는 허락받았을 때만(ask), SNS 끔.
     # R3은 제품안전정보센터 리콜만 — 받아 둔 목록에서 고르므로 밖으로 나가는 것 없음 (P-40)
     assert t.policy["R3"] == "include" and t.policy["R5"] == "exclude"
-    assert t.external_sources == ("naver_news", "safety_recall")
+    assert t.external_sources == ("naver_news", "safety_recall", "car_recall")
     assert t.external_query == "confirm"
     assert t.satsat == ("fire", "admin")
     assert t.slot("product").ask_if_split and t.slot("product").public
@@ -101,8 +101,9 @@ def test_server_and_source_checks() -> None:
     assert missing_servers(t, ["fire"]) == ["admin"]
     assert missing_servers(t, ["fire", "admin"]) == []
     # 허용 목록이 비면 외부 연결 없음
-    assert disallowed_sources(t, []) == ["naver_news", "safety_recall"]
-    assert disallowed_sources(t, ["naver_news", "safety_recall"]) == []
+    assert disallowed_sources(t, []) == ["naver_news", "safety_recall", "car_recall"]
+    assert disallowed_sources(t, ["naver_news", "safety_recall"]) == ["car_recall"]
+    assert disallowed_sources(t, ["naver_news", "safety_recall", "car_recall"]) == []
 
 
 # ───────── 잘못된 틀 ─────────

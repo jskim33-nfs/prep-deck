@@ -392,3 +392,76 @@ def test_recall_maker_aliases_from_template(tmp_path: Path) -> None:
     _, items, _ = src.match("safety_recall", slots)
     assert [x.url[-3:] for x in items] == ["201", "202"]
     local.close()
+
+
+# ───────── 자동차 리콜 (한국교통안전공단 차종별 리콜, 공공데이터포털 공개 파일, P-42) ─────────
+
+CAR_CSV = (
+    "제작자,차명,생산기간(부터),생산기간(까지),리콜개시일,리콜대수,리콜사유\n"
+    "누리모터스,누리카(디젤),2015-07-01,2016-01-31,2016-09-12,14831,"
+    f"연료호스 누유로 화재 가능성 {MARK}\n"
+    '누리모터스,"누리카, 누리카에어",2019-02-18,2019-04-30,2019-05-27,721,연료 파이프 체결 불량\n'
+    '누리모터스,"누리카, 누리카에어",2019-02-18,2019-04-30,2019-05-27,2994,연료 파이프 체결 불량\n'
+    "누리모터스,새솔밴,2020-01-01,2020-06-30,2021-03-02,100,에어백 결함\n"
+    "다른자동차,가람세단,2018-01-01,2018-12-31,2022-05-10,50,브레이크 결함\n"
+)
+
+
+class FakePortal:
+    """공공데이터포털: 상세 화면 → 파일 정보(JSON) → CSV(CP949)."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self, url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
+        self.calls.append(url)
+        if "/fileData.do" in url:
+            return 200, b'<input type="hidden" id="publicDataDetailPk" value="uddi:pk-1">'
+        if "selectFileDataDownload" in url:
+            return 200, b'{"status": true, "atchFileId": "FILE_1", "fileDetailSn": "1"}'
+        if "fileDownload.do" in url:
+            return 200, CAR_CSV.encode("cp949")
+        return 404, b""
+
+
+def _car_setup(tmp_path: Path) -> tuple[ExternalSources, LocalExternal, FakePortal]:
+    st = Storage(tmp_path / "d", InMemoryKeyProvider(), require_encrypted_workdir=False)
+    local = LocalExternal(st, retention_days=30, now=lambda: NOW)
+    web = FakePortal()
+    src = ExternalSources(("car_recall",), ExternalKeys(), local=local, transport=web,
+                          now=lambda: NOW)  # fmt: skip
+    return src, local, web
+
+
+def test_car_recall_collect_no_key_no_words_weekly(tmp_path: Path) -> None:
+    """키 없이, 데이터셋 번호만 보내고(차명·개요 낱말 없음), 같은 리콜의 차명 여럿은 한 건."""
+    src, local, web = _car_setup(tmp_path)
+    assert src.collect_all() == {"car_recall": 4}
+    assert all(urllib.parse.urlsplit(u).netloc == "www.data.go.kr" for u in web.calls)
+    assert not any("누리카" in urllib.parse.unquote(u) for u in web.calls)
+    assert src.collect_all() == {} and len(web.calls) == 3  # 일주일 안에는 다시 받지 않음
+    local.close()
+    raw = b"".join(p.read_bytes() for p in (tmp_path / "d").rglob("*") if p.is_file())
+    assert MARK.encode() not in raw
+
+
+def test_car_recall_matches_model_only_fire_first(tmp_path: Path) -> None:
+    src, local, web = _car_setup(tmp_path)
+    src.collect_all()
+    n = len(web.calls)
+    slots = {"product": "차량", "vehicle_type": "승용차", "model": "누리카 2018년식", "maker": ""}
+    label, items, _ = src.match("car_recall", slots)
+    assert len(web.calls) == n  # 고를 때 외부 요청 없음
+    assert label == "자동차 · 누리카"
+    # '화재'가 사유에 든 리콜이 먼저, 같은 리콜의 두 줄(721+2994)은 한 건으로 합침
+    assert [x.title for x in items] == [
+        "[자동차 리콜] 누리카(디젤) · 누리모터스",
+        "[자동차 리콜] 누리카, 누리카에어 · 누리모터스",
+    ]
+    assert "리콜 대수: 3,715대" in items[1].description
+    assert "https://www.car.go.kr" in items[0].description and items[0].tier == "R3"
+    # 제조사 낱말만으로는 고르지 않음(그 회사 리콜 전부가 걸림), 차량이 아니면 고르지 않음
+    assert src.match("car_recall", {"product": "차량", "model": "누리모터스"})[1] == []
+    assert src.match("car_recall", {"product": "김치냉장고", "model": "누리카"}) is None
+    assert src.match("car_recall", {"product": "차량", "model": ""}) is None
+    local.close()

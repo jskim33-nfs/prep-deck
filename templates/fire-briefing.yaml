@@ -107,12 +107,12 @@ sections:
 # R4(뉴스)는 'ask' — 질의형이 confirm이라 사용자가 보낼 낱말을 허락했을 때만 조회된다
 policy: {R1: include, R2: include_marked, R3: include, R4: ask, R5: exclude}   # R3 = 제품안전정보센터 리콜 (P-40)
 external_query: confirm          # 감식 전 사건은 아직 공개되지 않았을 수 있음 (P-07)
-external_sources: [naver_news, safety_recall]   # 리콜은 받아 둔 목록에서 고름 — 밖으로 안 나감
+external_sources: [naver_news, safety_recall, car_recall]   # 리콜은 받아 둔 목록에서 고름 — 밖으로 안 나감 (차량은 car_recall, P-42)
 file_name: "{region} {place} {product} 화재 감식자료"   # 내려받는 파일 이름 (공개 칸만, P-33)
 heading: "{region} {place} {product} 화재 감식 준비 자료"   # 자료 제목 (공개 칸만, P-37)
 # 덱 화면에서 문장 속에 굵게 보일 낱말 (숫자·날짜는 규칙으로 이미 굵게, 문장당 최대 3)
 emphasis: [단락흔, 용융흔, 트래킹, 아산화동, 반단선, 접촉불량, 리콜]
-news_query: "{region} {place} {product} 화재"   # 공개 칸만, 보내기 전에 확인 (sources/query.py)
+news_query: "{region} {place} {maker} {model} {product} 화재"   # 공개 칸만, 보내기 전에 확인 (sources/query.py)
 max_questions: 3
 
 # 예상 질문과 답 (공통 섹션, 실시간 구획 뒤에 붙음). 질문마다 샅샅 답변 → 근거 달린 답

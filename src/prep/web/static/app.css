@@ -323,15 +323,15 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 .live .none { margin: 8px 0 0; }
 /* 출처별 색: 뉴스(네이버) 초록 · 리콜 붉은 계열 — 한눈에 갈라 보이게 */
 .live .ext-items li.by-naver_news,
-.live .ext-items li.by-safety_recall { border-left: 4px solid var(--by); padding-left: 10px; background: var(--by-soft); }
+.live .ext-items li.by-safety_recall, .live .ext-items li.by-car_recall { border-left: 4px solid var(--by); padding-left: 10px; background: var(--by-soft); }
 .live .by-naver_news { --by: #03a94d; --by-soft: #effaf3; --by-ink: #027a38; }
-.live .by-safety_recall { --by: #c2362b; --by-soft: #fdf1f0; --by-ink: #9e2a20; }
+.live .by-safety_recall, .live .by-car_recall { --by: #c2362b; --by-soft: #fdf1f0; --by-ink: #9e2a20; }
 .live li.by-naver_news .srcname,
-.live li.by-safety_recall .srcname { color: var(--by-ink); font-weight: 700; }
+.live li.by-safety_recall .srcname, .live li.by-car_recall .srcname { color: var(--by-ink); font-weight: 700; }
 .live .sent-words.by-naver_news .k,
-.live .sent-words.by-safety_recall .k { color: var(--by-ink); }
+.live .sent-words.by-safety_recall .k, .live .sent-words.by-car_recall .k { color: var(--by-ink); }
 .live .sent-words.by-naver_news,
-.live .sent-words.by-safety_recall { border-left: 3px solid var(--by); padding-left: 8px; }
+.live .sent-words.by-safety_recall, .live .sent-words.by-car_recall { border-left: 3px solid var(--by); padding-left: 8px; }
 
 /* 기간 밖 자료 (P-31) */
 .period-note { font-family: var(--ui); font-size: 13px; color: var(--muted); margin: 0 0 8px; }

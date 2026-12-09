@@ -21,6 +21,8 @@ from prep.sources.collect import (
     MATCH_HOURS,
     MATCH_LIMIT,
     MIN_HOURS,
+    RECALL_SOURCES,
+    car_matches,
     match_words,
     matched_units,
     matches,
@@ -62,6 +64,7 @@ class ExternalSources:
             "policy_news": bool(keys.data_go_kr and local),
             "safety_sms": bool(keys.safetydata and local),
             "safety_recall": bool(keys.safetykorea and local),
+            "car_recall": bool(local),  # 인증키 없음 (공공데이터포털 공개 파일)
         }
         self.allowed = tuple(s for s in allowlist if ready.get(s))
         self.http = ExternalHttp(self.allowed, transport)
@@ -132,6 +135,10 @@ class ExternalSources:
         if source == "safety_recall":  # 리콜은 기간 없이 (오래된 리콜도 그 제품이면 회의 재료)
             rows = self.local.recent(source, RECALL_SINCE, limit=RECALL_SCAN)
             picked = [(x, f) for x, f in rows if recall_matches(x, region, topic)]
+        elif source == "car_recall":  # 차명이 맞는 것, 사유에 '화재'가 든 리콜을 앞에 (최신순 유지)
+            rows = self.local.recent(source, RECALL_SINCE, limit=RECALL_SCAN)
+            picked = [(x, f) for x, f in rows if car_matches(x, region)]
+            picked.sort(key=lambda p: "화재" not in p[0].text)
         else:
             since = self.now() - timedelta(hours=MATCH_HOURS)
             rows = self.local.recent(source, since)
@@ -144,7 +151,7 @@ class ExternalSources:
             items.append(ExternalItem(f"X{start_no + i}", source, "R3", x.title, x.url, text,
                                       x.published_at, f, "", x.meta))  # fmt: skip
         run = self.local.last_run(source)
-        if source == "safety_recall":
+        if source in RECALL_SOURCES:
             label = " · ".join(filter(None, ["·".join(topic), "·".join(region)]))
         else:
             label = " · ".join(filter(None, [" ".join(region[:1]), "·".join(topic)]))

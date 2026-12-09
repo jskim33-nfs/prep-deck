@@ -10,11 +10,16 @@
   실종자 문자는 개인정보라 받지 않는다. 덱에는 수신 지역과 재난 종류가 맞는 것만.
 - safety_recall: 제품안전정보센터 국내 리콜 전체 목록, 하루 한 번. 덱에는 제품(·모델·제조사)이
   맞는 것만 (P-40).
+- car_recall: 한국교통안전공단 차종별 리콜(공공데이터포털 연 1회 공개 CSV, 2012년부터), 주 한 번.
+  키 없음·이용허락 제한 없음. 덱에는 차량이고 모델 칸 낱말이 차명에 든 것만 (P-42).
 """
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import html
+import io
 import json
 import logging
 import re
@@ -278,6 +283,86 @@ def fetch_recall(http: ExternalHttp, key: str, now: datetime) -> list[Collected]
     return out
 
 
+CAR_PORTAL = "https://www.data.go.kr"
+CAR_DATASET = "15125831"  # 한국교통안전공단_차종별 리콜대수 (연 1회 공개 CSV, 2012년부터 누적)
+CAR_PAGE = f"{CAR_PORTAL}/data/{CAR_DATASET}/fileData.do"
+CAR_CHECK = "https://www.car.go.kr"  # 차량별 대상 여부 (자동차리콜센터) — 링크만, 요청하지 않음
+_CAR_COLUMNS = ("제작자", "차명", "생산기간(부터)", "생산기간(까지)", "리콜개시일", "리콜사유")
+_DETAIL_PK = re.compile(r'id="publicDataDetailPk"[^>]*value="([^"]+)"')
+CAR_WORDS = ("차량", "자동차", "승용", "SUV", "세단", "승합", "버스", "트럭", "화물차",
+             "택시", "오토바이", "이륜", "2륜", "스쿠터", "캠핑카", "전기차", "하이브리드",
+             "상용차")  # fmt: skip
+
+
+def _car_csv(http: ExternalHttp) -> str:
+    """공공데이터포털 '다운로드' 단추와 같은 요청(GET 세 번) — 보내는 것은 데이터셋 번호뿐."""
+    page = http.get("car_recall", CAR_PAGE).decode("utf-8", "replace")
+    m = _DETAIL_PK.search(page)
+    if not m:
+        raise ExternalError("http")  # 포털 화면 형식이 바뀜
+    q = urlencode({"publicDataDetailPk": m.group(1), "publicDataPk": CAR_DATASET, "atchFileId": "",
+                   "fileDetailSn": "1", "publicDataTyCode": "PR0051"})  # fmt: skip
+    try:
+        info = json.loads(
+            http.get("car_recall", f"{CAR_PORTAL}/tcs/dss/selectFileDataDownload.do?{q}")
+        )
+        file_id, sn = info["atchFileId"], info.get("fileDetailSn") or "1"
+    except (ValueError, KeyError, TypeError) as e:
+        raise ExternalError("http") from e
+    if not info.get("status") or not file_id:
+        raise ExternalError("http")
+    q = urlencode({"atchFileId": file_id, "fileDetailSn": sn})
+    raw = http.get("car_recall", f"{CAR_PORTAL}/cmm/cmm/fileDownload.do?{q}")
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    raise ExternalError("http")
+
+
+def car_records(text: str) -> list[Collected]:
+    """CSV → 리콜 한 건씩. 제작자·개시일·사유가 같으면 차명 여럿을 한 건으로
+    (샅샅 recall_car와 같게)."""
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if rows and any(c not in rows[0] for c in _CAR_COLUMNS):
+        raise ExternalError("http")  # 열 구성이 바뀜
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for r in rows:
+        r = {k: " ".join((v or "").split()) for k, v in r.items() if k}
+        if (
+            r.get("차명")
+            and r.get("제작자")
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["리콜개시일"])
+        ):
+            groups.setdefault((r["제작자"], r["리콜개시일"], r["리콜사유"]), []).append(r)
+    out = []
+    for (maker, start, reason), rs in groups.items():
+        names = list(dict.fromkeys(r["차명"] for r in rs))
+        periods = list(dict.fromkeys(
+            f"{r['생산기간(부터)']} ~ {r['생산기간(까지)']}".strip(" ~") for r in rs))  # fmt: skip
+        counts = [int(c) for r in rs if (c := r.get("리콜대수", "").replace(",", "")).isdigit()]
+        shown = ", ".join(names[:3]) + (f" 외 {len(names) - 3}종" if len(names) > 3 else "")
+        period = " / ".join(p for p in periods if p) if len(periods) <= 3 else "차명별 상이"
+        parts = [f"제작자: {maker}", f"차명: {', '.join(names)}", f"생산기간: {period}",
+                 f"리콜 대수: {sum(counts):,}대" if counts else "",
+                 f"리콜 사유: {reason}" if reason else "",
+                 f"내 차가 대상인지: 자동차리콜센터 {CAR_CHECK}"]  # fmt: skip
+        key = hashlib.sha256(f"{maker}\n{start}\n{reason}".encode()).hexdigest()[:24]
+        pub = datetime.strptime(start, "%Y-%m-%d").replace(tzinfo=KST)
+        out.append(Collected(
+            "car_recall", key, f"[자동차 리콜] {shown} · {maker}", CAR_PAGE,
+            "\n".join(p for p in parts if p), pub.isoformat(),
+            match_text="\n".join(["자동차", norm(" ".join(names)), norm(maker)]), meta=maker,
+        ))  # fmt: skip
+    return out
+
+
+def fetch_car_recall(http: ExternalHttp, key: str, now: datetime) -> list[Collected]:
+    """한국교통안전공단 차종별 리콜 전체(연 1회 공개 파일) — 인증키·검색어 없음."""
+    return car_records(_car_csv(http))
+
+
 def recall_matches(item: Collected, names: list[str], product: list[str]) -> bool:
     """제품군이 맞고, 제조사·모델 낱말이 있으면 그중 하나가 모델·상표·제조사에 든 리콜."""
     lines = (item.match_text.split("\n") + ["", "", ""])[:3]
@@ -286,10 +371,18 @@ def recall_matches(item: Collected, names: list[str], product: list[str]) -> boo
     return not names or any(n in lines[1] or n in lines[2] for n in names)
 
 
+def car_matches(item: Collected, names: list[str]) -> bool:
+    """차명 줄에 모델 낱말이 든 리콜 ('티볼리' → '티볼리(디젤)'·'티볼리에어')."""
+    lines = (item.match_text.split("\n") + ["", ""])[:2]
+    return any(n in lines[1] for n in names)
+
+
 FETCHERS = {"kma_warning": fetch_kma, "policy_news": fetch_policy_news, "safety_sms": fetch_sms,
-            "safety_recall": fetch_recall}  # fmt: skip
+            "safety_recall": fetch_recall, "car_recall": fetch_car_recall}  # fmt: skip
 # 하루 한 번이면 되는 출처 (30분 주기 수집에서 이 시간보다 최근에 받았으면 건너뜀)
-MIN_HOURS = {"safety_recall": 20}
+# 자동차 리콜은 해마다 한 번 바뀌는 파일이라 일주일에 한 번
+MIN_HOURS = {"safety_recall": 20, "car_recall": 24 * 7}
+RECALL_SOURCES = frozenset({"safety_recall", "car_recall"})  # 기간 없이 고르는 리콜 목록
 
 
 # ───────── 덱 맞추기 (밖으로 나가지 않음) ─────────
@@ -326,6 +419,16 @@ def match_words(source: str, slots: Mapping[str, str]) -> tuple[list[str], list[
         words = " ".join(scrub_public(slots.get(k, "") or "") for k in ("model", "maker")).split()
         names = [norm(w) for w in words if not re.fullmatch(r"\d+(년식|년형|년)?", w)]
         return list(dict.fromkeys(w for w in names if len(w) >= 2)), [product]
+    if source == "car_recall":
+        # 차량일 때만, 모델(차명) 낱말이 있어야 고른다 — 제조사만으로는 그 회사 리콜이 다 걸림.
+        # (차명 낱말, ['자동차']) — 차명 줄에서만 맞춘다
+        kind = " ".join(scrub_public(slots.get(k, "") or "") for k in ("product", "vehicle_type"))
+        if not any(w.lower() in kind.lower() for w in CAR_WORDS):
+            return None
+        words = scrub_public(slots.get("model", "") or "").split()
+        names = [norm(w) for w in words if not re.fullmatch(r"\d+(년식|년형|년)?", w)]
+        names = list(dict.fromkeys(w for w in names if len(w) >= 2))
+        return (names, ["자동차"]) if names else None
     if source == "safety_sms":
         # 수신 지역 + 재난 종류가 맞는 문자만 (종류가 없으면 그 지역의 모든 안내가 걸린다)
         topic = [kind, *next((v for k, v in KMA_KINDS.items() if k in kind), ())] if kind else []

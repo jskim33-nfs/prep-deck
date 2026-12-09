@@ -29,6 +29,7 @@ CATALOG: dict[str, SourceInfo] = {
         SourceInfo("safety_sms", "행정안전부 긴급재난문자", "collect", "R3", verbatim=True),
         SourceInfo("policy_news", "정책브리핑 정책뉴스", "collect", "R3"),
         SourceInfo("safety_recall", "제품안전정보센터 리콜", "collect", "R3", verbatim=True),
+        SourceInfo("car_recall", "자동차 리콜(한국교통안전공단)", "collect", "R3"),
         SourceInfo(
             "naver_news", "네이버 뉴스 검색 결과", "query", "R4", verbatim=True, retention_days=21
         ),
