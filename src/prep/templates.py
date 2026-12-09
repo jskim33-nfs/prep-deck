@@ -132,6 +132,12 @@ class Section:
     # 이 낱말 중 하나가 든 후보만 이 섹션 재료로 (비우면 모두). 리콜 섹션에 멀티탭 발화 원리
     # 문장이 들어간 적이 있다(평가 f05, 2026-12-07) — 주제가 좁은 섹션에
     claim_terms: tuple[str, ...] = ()
+    # 이 섹션 안에 따로(외부 표시를 달고) 보일 주기 수집 출처
+    # — 예: 리콜 섹션의 공식 리콜 목록 (P-43).
+    # 그 출처는 실시간 구획에서 빠진다. 문장이 되지 않고 LLM에 들어가지 않는 것은 그대로
+    external: tuple[str, ...] = ()
+    external_title: str = ""  # 섹션 안 외부 묶음 제목 (예: 공식 리콜 목록)
+    internal_title: str = ""  # 그 아래 내부 문장 묶음 제목 (예: 내부 자료의 결함·리콜 언급)
 
     def servers(self, default: tuple[str, ...]) -> tuple[str, ...]:
         return self.satsat or default
@@ -176,6 +182,11 @@ class Template:
     @property
     def public_slot_keys(self) -> tuple[str, ...]:
         return tuple(s.key for s in self.slots if s.public)
+
+    @property
+    def homed_sources(self) -> frozenset[str]:
+        """실시간 구획이 아니라 내부 섹션 안에 보이는 외부 출처들 (P-43)."""
+        return frozenset(x for s in self.sections for x in s.external)
 
     @property
     def has_live(self) -> bool:
@@ -282,6 +293,9 @@ def _build(raw: dict, fname: str) -> Template:
                 pick_docs=int(s.get("pick_docs") or 0),
                 doc_question=str(s.get("doc_question") or ""),
                 claim_terms=tuple(str(w) for w in s.get("claim_terms") or []),
+                external=tuple(str(x) for x in s.get("external") or []),
+                external_title=str(s.get("external_title") or ""),
+                internal_title=str(s.get("internal_title") or ""),
             )
             for s in need(raw, "sections", "최상위")
         )
@@ -405,6 +419,15 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
             raise bad(f"알 수 없는 외부 출처 '{name}'")
     if len(set(t.external_sources)) != len(t.external_sources):
         raise bad("external_sources가 겹칩니다.")
+    homed: list[str] = []
+    for s in t.sections:
+        for x in s.external:
+            if s.kind != "internal" or x not in t.external_sources or CATALOG[x].mode != "collect":
+                raise bad(f"섹션 '{s.key}'의 external은 내부 섹션에, external_sources에 있는 "
+                          "주기 수집 출처만 씁니다.")  # fmt: skip
+            if x in homed:
+                raise bad(f"외부 출처 '{x}'를 두 섹션에 두었습니다.")
+            homed.append(x)
     usable = [n for n in t.external_sources if t.policy[CATALOG[n].tier] != "exclude"]
     if t.external_sources and not usable:
         raise bad("외부 출처를 두었지만 그 등급을 모두 빼서 쓸 수 없습니다.")
@@ -416,9 +439,10 @@ def _validate(t: Template, fname: str, path: Path | None) -> Template:
     live = [s for s in t.sections if s.kind == "live"]
     if len(live) > 1:
         raise bad("실시간(외부) 섹션은 하나만 둡니다.")
-    if live and not usable:
+    in_live = [n for n in usable if n not in homed]  # 내부 섹션 안에 보이는 것(P-43)은 빼고
+    if live and not in_live:
         raise bad("실시간 섹션이 있는데 쓸 수 있는 외부 출처가 없습니다.")
-    if usable and not live:
+    if in_live and not live:
         raise bad("외부 출처를 쓰려면 실시간(kind: live) 섹션이 있어야 합니다(내부와 섞지 않음).")
     if t.external_query != "off" and not t.public_slot_keys:
         raise bad("질의형 외부 검색을 켜려면 public 칸이 하나 이상 있어야 합니다.")

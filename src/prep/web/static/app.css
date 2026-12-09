@@ -157,6 +157,9 @@ textarea { display: block; width: 100%; min-height: 96px; padding: 12px 14px; bo
 
 .doc h2 { font-family: var(--ui); font-size: 17px; font-weight: 800; margin: 34px 0 10px; display: flex; gap: 10px; align-items: baseline; }
 .doc h2 .no { display: inline-grid; place-items: center; min-width: 1.75em; height: 1.75em; padding: 0 4px; border-radius: var(--r-sm); background: var(--action); color: #fff; font-size: 13px; align-self: center; }
+/* 섹션 안 두 묶음(공식 목록·내부 자료) 제목 (P-43) */
+.doc h3.sub-h { font-family: var(--ui); font-size: 14px; font-weight: 700; color: var(--muted, #555); margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line, #e3e3e3); }
+.doc h3.sub-h:first-of-type { margin-top: 6px; }
 .doc ul.items { list-style: none; margin: 0; padding: 0; }
 .doc .item { position: relative; padding: 3px 0 3px 1.5em; }
 .doc .item::before { content: "○"; position: absolute; left: 0; top: 3px; }

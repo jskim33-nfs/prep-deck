@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from prep.agent.deck import NO_DATA_TEXT, Deck, Sentence, filtered_note, summary_source
-from prep.agent.external import visible_external
+from prep.agent.external import in_place, visible_external
 from prep.export.material import PageInfo, deck_heading, pick_figures, sentence_excerpt
 from prep.sources import CATALOG
 from prep.sources.collect import plain_html
@@ -189,8 +189,18 @@ def build_export(
     for s in deck.sections:
         heading(s.title)
         history(s.key)
+        ts = next((x for x in t.sections if x.key == s.key), None) if t else None
         if s.kind == "live":
             b += _live(deck, t)
+        elif ts is not None and ts.external:  # 공식 목록(외부) 먼저, 내부 근거 문장은 아래 (P-43)
+            b.append(Block("item", f"가. {ts.external_title or '외부 공개 목록'}"))
+            b += _live(deck, t, frozenset(ts.external))
+            b.append(Block("item", f"나. {ts.internal_title or '내부 자료'}"))
+            if s.sentences:
+                for x in s.sentences:
+                    b += _expanded(deck, x, pages)
+            else:
+                b.append(Block("plain", NO_DATA_TEXT))
         elif s.key == QA_KEY and s.status != "blocked" and s.queries:
             for q in s.queries:  # 질문(묻는 말, 각주 없음) 아래 근거 달린 답
                 b.append(Block("item", f"문) {q}"))
@@ -230,12 +240,15 @@ def build_export(
     return ExportDoc(title, b)
 
 
-def _live(deck: Deck, t: Template | None) -> list[Block]:
+def _live(deck: Deck, t: Template | None, only: frozenset[str] | None = None) -> list[Block]:
+    """외부 자료 묶음. only: 내부 섹션 안에 보일 출처(리콜 목록, P-43), None이면 실시간 구획."""
     if t is None:
         return []
     out = [Block("note", "※ 외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, "
                  "받은 그대로 옮겼습니다(등급·출처·시각 표시).")]  # fmt: skip
     for q in deck.external_queries:
+        if not in_place(t, q.source, only):
+            continue
         label = CATALOG[q.source].label
         if q.status == "local":
             out.append(Block("note", f"※ 받아 둔 목록에서 고른 낱말 '{q.text}' ({label}, "
@@ -246,7 +259,8 @@ def _live(deck: Deck, t: Template | None) -> list[Block]:
                 gone = f" — {f}"
             out.append(Block("note", f"※ 외부 검색에 쓴 낱말 '{q.text}' ({label}, "
                              f"보낸 때 {kst(q.sent_at)}){gone}"))  # fmt: skip
-    items = sorted(visible_external(t, deck), key=lambda x: x.published_at, reverse=True)
+    items = [x for x in visible_external(t, deck) if in_place(t, x.source, only)]
+    items.sort(key=lambda x: x.published_at, reverse=True)
     items.sort(key=lambda x: x.tier)
     if note := live_age_note(items):
         out.append(Block("note", f"※ {note}"))

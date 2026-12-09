@@ -42,7 +42,7 @@ from satsat.store.workdir import WorkdirError
 from prep.agent.checkpoint import DEFAULT, SPLIT_KINDS
 from prep.agent.deck import Deck, Question, filtered_note, no_data_reason, summary_source
 from prep.agent.edit import REBUILD, EditError, edit_section, editable
-from prep.agent.external import visible_external
+from prep.agent.external import in_place, visible_external
 from prep.agent.pipeline import Job, new_job
 from prep.client.satsat import SatsatError, SatsatPool
 from prep.config import ConfigError, Settings, load_settings
@@ -169,21 +169,26 @@ def _is_public(path: str) -> bool:
 # ───────── 덱 → 화면 ─────────
 
 
-def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
-    """실시간(외부) 구획: 받은 그대로 + 출처·게시·수집 시각·등급. 정책상 뺀 등급은 건수만."""
-    if t is None or not t.has_live:
+def live_view(
+    deck: Deck, t: Template | None, connected: list[str], only: frozenset[str] | None = None
+) -> dict:
+    """실시간(외부) 구획: 받은 그대로 + 출처·게시·수집 시각·등급. 정책상 뺀 등급은 건수만.
+    only: 내부 섹션 안에 따로 보일 출처들(리콜 목록, P-43). None이면 실시간 구획(그 출처는 뺌)."""
+    if t is None or (only is None and not t.has_live):
         return {}
+    here = [x for x in deck.external if in_place(t, x.source, only)]
     # 공식 자료(R3)를 언론(R4)보다 먼저, 같은 등급은 최신 게시 먼저
-    shown = sorted(visible_external(t, deck), key=lambda x: x.published_at, reverse=True)
+    shown = [x for x in visible_external(t, deck) if in_place(t, x.source, only)]
+    shown.sort(key=lambda x: x.published_at, reverse=True)
     shown.sort(key=lambda x: x.tier)
     return {
         "sources": [{"name": n, "label": CATALOG[n].label, "connected": n in connected}
-                    for n in t.external_sources],
+                    for n in t.external_sources if in_place(t, n, only)],
         "queries": [{"source": CATALOG[q.source].label, "kind": q.source, "text": q.text,
                      "status": q.status,
                      "sent_at": q.sent_at, "count": q.count, "purged": q.purged,
                      "filtered": filtered_note(q)}
-                    for q in deck.external_queries],
+                    for q in deck.external_queries if in_place(t, q.source, only)],
         "items": [{"id": x.id, "source": CATALOG[x.source].label, "kind": x.source,
                    "tier": x.tier,
                    "title": x.title, "url": x.url,
@@ -196,7 +201,7 @@ def live_view(deck: Deck, t: Template | None, connected: list[str]) -> dict:
                    "age": age_label(x.published_at, x.fetched_at, x.source)[1]}
                   for x in shown],
         "age_note": live_age_note(shown),
-        "hidden": len(deck.external) - len(shown),
+        "hidden": len(here) - len(shown),
     }  # fmt: skip
 
 
@@ -242,6 +247,11 @@ def deck_view(
                  "date": deck.evidence[e].doc_date, "url": deck.evidence[e].url}
                 for e in c.evidence_ids if e in deck.evidence]} for c in s.stale_claims],
         }  # fmt: skip
+        ts = next((x for x in t.sections if x.key == s.key), None) if t else None
+        if ts and ts.external:  # 공식 리콜 목록 등 — 이 섹션 안에 외부 표시를 달고 따로 (P-43)
+            view["live"] = live_view(deck, t, connected or [], only=frozenset(ts.external))
+            view["external_title"] = ts.external_title or "외부 공개 목록"
+            view["internal_title"] = ts.internal_title or "내부 자료"
         if s.key == QA_KEY:  # 예상 질문은 내용이라 보낸다 (다른 섹션의 하위 질문은 보내지 않음)
             qa_em = emphasis()
             view["qa"] = [{"question": q,

@@ -161,6 +161,11 @@ def _tier_questions(t: Template, deck: Deck) -> list[Question]:
     return out
 
 
+def in_place(t: Template, source: str, only: frozenset[str] | None) -> bool:
+    """이 자리(only=None: 실시간 구획 / only: 내부 섹션의 external)에 보일 출처인가 (P-43)."""
+    return source in only if only is not None else source not in t.homed_sources
+
+
 def visible_external(t: Template, deck: Deck) -> list[ExternalItem]:
     """덱에 보일 외부 자료: 등급 정책 include·include_marked, ask는 '넣기'로 답한 등급만."""
     out = []

@@ -86,7 +86,11 @@ sections:
       - "{place} {ignition} 화재 사례"
   - key: recall
     title: 제품 리콜
-    target_split: false   # 여러 모델의 리콜을 함께 보여 줌 (리콜 자료 API 연동 전 — SOP·참고 자료의 리콜 내용만)
+    target_split: false   # 여러 모델의 리콜을 함께 보여 줌
+    # 공식 리콜 목록(외부 R3, 받아 둔 목록에서 고름)을 이 섹션 안 위에 따로, 샅샅 근거 문장은 아래 (P-43)
+    external: [safety_recall, car_recall]
+    external_title: 공식 리콜 목록
+    internal_title: 내부 자료의 결함·리콜 언급
     satsat: [fire]
     queries:
       - "{product} {model} 리콜"
@@ -100,7 +104,7 @@ sections:
       - "{product} 화재 예방 보도자료"
       - "{region} 화재 재난문자"
   - key: live
-    title: 외부 공개 자료(리콜·뉴스)
+    title: 외부 공개 자료(뉴스)
     kind: live
 
 # 등급별 기본 정책 (PRD 4.4: 화재 브리핑은 R3 이상 끔)

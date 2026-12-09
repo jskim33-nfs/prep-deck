@@ -157,6 +157,10 @@ sections:                        # internal: 샅샅 하위 질문 1~3개 / live:
     title: 확인할 발화 가설과 볼 것
     satsat: [fire]
     queries: ["{product} 화재 감정 SOP 확인할 점", "{place} {ignition} 발화 시 전기적 특이점"]
+  - key: recall                  # 공식 리콜 목록(외부 R3)은 이 섹션 안 위에 따로, 실시간 구획에서는 빠짐 (P-43)
+    title: 제품 리콜
+    external: [safety_recall, car_recall]
+    queries: ["{product} {model} 리콜"]
   - {key: live, title: 실시간 상황(외부), kind: live}
 policy: {R1: include, R2: include_marked, R3: exclude, R4: ask, R5: exclude}
 external_query: confirm          # auto | confirm | off

@@ -247,6 +247,16 @@ function renderDeck(d) {
     let body;
     if (s.kind === "live") {
       body = liveBlock(d.live || {});
+    } else if (s.live) { // 공식 목록(외부)을 섹션 안 위에, 내부 근거 문장을 아래에 (P-43)
+      const inner = s.sentences.length
+        ? el("ul", { class: "items" }, s.sentences.map((x, i) => sentence(x, tools(s, x, i, s.sentences.length))))
+        : el("p", { class: "none", text: s.status === "blocked" ? "필요한 정보가 개요에 없어 찾지 않았습니다." : s.empty_text });
+      body = [
+        el("h3", { class: "sub-h", text: s.external_title }),
+        liveBlock(s.live, { intro: "외부 공개 자료입니다. 이 PC에 받아 둔 공개 목록에서 고른 것이라 밖으로 보낸 낱말이 없고, 받은 그대로 보여 줍니다(문장으로 고치지 않음).", empty: "맞는 자료가 없습니다." }),
+        el("h3", { class: "sub-h", text: s.internal_title }),
+        inner,
+      ];
     } else if (s.qa) {
       body = qaBlock(s);
     } else if (s.sentences.length) {
@@ -324,12 +334,12 @@ const QSTATE = {
   error: "받지 못함",
 };
 
-function liveBlock(live) {
+function liveBlock(live, opts = {}) {
   const rows = [];
   const queries = live.queries || [];
   const local = queries.filter((q) => q.status === "local"); // 주기 수집형: 받아 둔 목록에서 고름
-  rows.push(el("p", { class: "live-note", text: "외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요."
-    + (local.length ? " '받아 둔 목록'은 이 PC에 미리 받아 둔 공개 목록에서 고른 것이라, 덱을 만들 때 밖으로 보낸 낱말이 없습니다." : "") }));
+  rows.push(el("p", { class: "live-note", text: opts.intro || ("외부 공개 자료입니다. 내부 자료와 섞어 문장을 만들지 않았고, 받은 그대로 보여 줍니다. 등급·출처·시각을 함께 확인하세요."
+    + (local.length ? " '받아 둔 목록'은 이 PC에 미리 받아 둔 공개 목록에서 고른 것이라, 덱을 만들 때 밖으로 보낸 낱말이 없습니다." : "")) }));
   const lastAt = (qs) => qs.map((q) => q.sent_at).filter(Boolean).sort().pop();
   for (const q of local.filter((q) => q.count)) {
     rows.push(el("p", { class: `sent-words by-${q.kind}` },
@@ -375,7 +385,7 @@ function liveBlock(live) {
   const off = (live.sources || []).filter((s) => !s.connected).map((s) => s.label);
   if (off.length) rows.push(el("p", { class: "src off", text: `연결되지 않은 출처: ${off.join(", ")}` }));
   if (!(live.queries || []).length && !items.length) {
-    rows.push(el("p", { class: "none", text: "받은 외부 자료가 없습니다." }));
+    rows.push(el("p", { class: "none", text: opts.empty || "받은 외부 자료가 없습니다." }));
   }
   return el("div", { class: "live" }, rows);
 }
